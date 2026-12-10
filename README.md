@@ -16,6 +16,19 @@ opcional y usa una clave propia.
 4. Para tus ventas, descargá la plantilla desde la pantalla de inicio, completala
    y cargala con **Cargar mis Excel**.
 
+## Verificá la descarga
+
+El instalador no está firmado, así que Windows no puede confirmar quién lo
+publicó. Lo que sí podés confirmar es que el archivo es exactamente el que se
+publicó: cada release incluye su SHA-256 en las notas, y se compara así.
+
+```powershell
+Get-FileHash .\Diagnostico_0.1.0_x64-setup.exe -Algorithm SHA256
+```
+
+El valor tiene que coincidir con el de la página del release que bajaste. El
+hash cambia en cada versión, por eso vive ahí y no acá.
+
 ## Por qué existe esta versión
 
 Empezó como un HTML suelto que llamaba a las APIs desde el navegador, y eso no
