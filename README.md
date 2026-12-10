@@ -172,9 +172,8 @@ git push origin v0.1.0
 El workflow también corre en cada push a `main`, pero ahí sólo deja el
 instalador como artifact del run, no como release.
 
-**Ojo con la visibilidad.** Un release de un repo privado no se puede descargar
-sin credenciales de GitHub: al resto le devuelve un 404. Para que cualquiera
-baje el `.exe`, el repo tiene que ser público.
+Los releases son públicos: cualquiera puede bajar el instalador sin cuenta de
+GitHub. Si el repo volviera a ser privado, ese link pasaría a devolver 404.
 
 ## Licencia
 
