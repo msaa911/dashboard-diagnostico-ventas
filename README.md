@@ -129,6 +129,15 @@ git push origin v0.1.0
 El workflow también corre en cada push a `main`, pero ahí sólo deja el
 instalador como artifact del run, no como release.
 
-**Ojo con la visibilidad.** El repo es privado, así que un release no se puede
-descargar sin credenciales de GitHub. Para que cualquiera baje el `.exe` hay que
-hacer público el repo, o entregar el archivo por otro canal.
+**Ojo con la visibilidad.** Un release de un repo privado no se puede descargar
+sin credenciales de GitHub: al resto le devuelve un 404. Para que cualquiera
+baje el `.exe`, el repo tiene que ser público.
+
+## Licencia
+
+MIT. Podés usar esta app gratis, en tu casa o en tu negocio, modificarla y
+compartirla. La única condición es conservar el aviso de autoría de `LICENSE`
+cuando la redistribuyas.
+
+Se entrega tal cual, sin garantía de ningún tipo: si la usás para decidir algo
+importante de tu empresa, la responsabilidad es tuya.

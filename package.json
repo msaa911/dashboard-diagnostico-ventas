@@ -3,6 +3,8 @@
   "private": true,
   "version": "0.1.0",
   "description": "Diagnóstico de ventas como app de escritorio",
+  "author": "Miguel Saa",
+  "license": "MIT",
   "scripts": {
     "dev": "tauri dev",
     "build": "tauri build --bundles nsis",
