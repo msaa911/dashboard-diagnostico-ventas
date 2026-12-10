@@ -1,0 +1,13 @@
+# Los archivos de texto van con LF, para que la compilación sea igual en
+# Windows y en el runner de Actions.
+* text=auto eol=lf
+
+# Binarios: nada de conversiones.
+*.png binary
+*.ico binary
+*.icns binary
+*.zip binary
+*.exe binary
+
+# Lockfiles de npm no se tocan.
+package-lock.json text eol=lf

@@ -1,0 +1,11 @@
+# Dependencias y compilación
+node_modules/
+src-tauri/target/
+
+# Esquemas y permisos que genera tauri-build
+src-tauri/gen/
+
+# Basura de editores y del sistema
+.DS_Store
+Thumbs.db
+*.log
