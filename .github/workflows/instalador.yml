@@ -11,6 +11,12 @@ on:
 permissions:
   contents: write
 
+# Un push nuevo cancela el build anterior de la misma rama: no se apilan runs.
+# Los tags tienen su propio grupo, así que un release nunca cancela a otro.
+concurrency:
+  group: instalador-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   compilar:
     runs-on: windows-latest

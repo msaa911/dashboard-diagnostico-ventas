@@ -1,14 +1,28 @@
 # Diagnóstico de ventas (app de escritorio)
 
-El Diagnóstico es un tablero que se abre con datos de ejemplo y permite cargar
-ventas desde Excel para analizarlas con un modelo de IA. Empezó como un HTML
-que llamaba a las APIs desde el navegador, y eso no funciona: el navegador
-bloquea esas llamadas por CORS.
+Tablero de ventas para pymes: se abre con datos de ejemplo y permite cargar tus
+propios Excel para ver cuánto crecés, dónde perdés margen y qué clientes están
+dejando de comprar. Aplicación de escritorio para Windows.
 
-Esta versión envuelve la misma página en una app de escritorio con Tauri v2. La
-ventana carga el HTML de siempre, pero las llamadas a los proveedores salen por
-el lado nativo (Rust + reqwest). Sin navegador de por medio, CORS deja de
-existir.
+El análisis funciona sin conexión y sin configurar nada. El chat con IA es
+opcional y usa una clave propia.
+
+## Usarlo
+
+1. Bajá el instalador desde [Releases](../../releases/latest).
+2. Ejecutalo. Windows va a avisar que el editor es desconocido, porque la app no
+   está firmada: **Más información** → **Ejecutar de todos modos**.
+3. Abrí la app y tocá **Ver con datos de ejemplo** para recorrerla completa.
+4. Para tus ventas, descargá la plantilla desde la pantalla de inicio, completala
+   y cargala con **Cargar mis Excel**.
+
+## Por qué existe esta versión
+
+Empezó como un HTML suelto que llamaba a las APIs desde el navegador, y eso no
+funciona: el navegador bloquea esas llamadas por CORS. Esta versión envuelve la
+misma página en una app de escritorio con Tauri v2. La ventana carga el HTML de
+siempre, pero las llamadas a los proveedores salen por el lado nativo (Rust +
+reqwest). Sin navegador de por medio, CORS deja de existir.
 
 ## Cómo está armado
 
@@ -95,27 +109,56 @@ mandar nada: todo pasa por el comando nativo y su lista de destinos.
 
 - **Configuración del proveedor y la clave de API**: en el almacenamiento del
   webview, en `%APPDATA%\com.miguelsaa.diagnostico`. La clave queda en texto
-  plano, igual que en la versión de navegador. Ver "Límites".
+  plano, igual que en la versión de navegador. Ver "Decisiones y límites".
 - **Destinos propios**: en `destinos-extra.json`, en la misma carpeta.
 - **Los datos cargados**: en IndexedDB, también dentro del perfil de la app.
 
-## Límites conocidos
+## Decisiones y límites
 
-- **Sin firma digital.** Windows va a mostrar el aviso de SmartScreen al
-  instalar. Firmar requiere un certificado y no está hecho.
-- **La clave de API no está cifrada.** Pasarla al Administrador de credenciales
-  de Windows es el siguiente paso natural, pero cambia el flujo de configuración
-  y hay que probarlo a mano.
-- **Los datasets tampoco están cifrados.** Están en IndexedDB, como la clave.
-  Moverlos a almacenamiento nativo es un cambio de producto, no un ajuste.
+Cada punto es una decisión consciente, no un olvido. Van con el motivo y con
+qué la cambiaría.
+
+- **La IA es opcional, y la clave la pone y la paga el usuario.** El tablero,
+  los filtros, el análisis y la importación de Excel funcionan completos sin
+  configurar nada y sin internet. El chat necesita una clave de API de un
+  proveedor (OpenAI, Anthropic, Google, o un modelo local con Ollama o LM
+  Studio). Si usás un proveedor en la nube, el consumo se factura en tu cuenta:
+  la app no incluye ni revende llamadas.
+- **Sólo Windows x64.** El instalador es NSIS para Windows. Tauri compila para
+  macOS y Linux, pero esas plataformas no están probadas ni empaquetadas. Lo
+  cambiaría el primer usuario que las pida.
+- **Sin actualizaciones automáticas.** Cada versión se baja a mano desde
+  Releases y la app no avisa cuando hay una nueva. `tauri-plugin-updater`
+  resolvería esto, pero exige firmar los paquetes de actualización con una clave
+  propia, que Tauri usa para verificar el origen. No está puesto.
+- **Sin firma digital.** Windows muestra el aviso de SmartScreen al instalar.
+  Firmar hoy requiere un certificado en token físico o un servicio en la nube, y
+  no está hecho. No afecta el funcionamiento: es fricción en la instalación.
+- **La clave de API no está cifrada.** Se guarda en el almacenamiento del
+  webview, dentro de `%APPDATA%\com.miguelsaa.diagnostico`, en texto plano. Es
+  el mismo comportamiento que tenía la versión de navegador, así que no es una
+  regresión, pero tampoco es lo que corresponde en una app de escritorio. El
+  paso siguiente es el Administrador de credenciales de Windows (`keyring`) con
+  migración al abrir; no está hecho porque cambia el flujo de configuración y
+  necesita prueba manual de la interfaz.
+- **Los datasets tampoco están cifrados.** Viven en IndexedDB, dentro del mismo
+  perfil. Quien tenga acceso a tu sesión de Windows puede leerlos.
+- **El frontend no tiene pruebas de comportamiento.** Los dos chequeos
+  automáticos verifican que nada se cargue de internet y que los bloques de
+  script compilen; nada más. Que cada botón haga lo que promete se prueba a mano
+  con la lista de arriba. La lógica nativa sí tiene pruebas unitarias, porque ahí
+  está lo que puede filtrar datos o romper el arranque.
 - **`script-src` admite estilos y scripts en línea.** El HTML es un solo archivo
-  con todo adentro. Separarlo permitiría sacar `'unsafe-inline'`, pero es un
-  refactor grande y sin ganancia inmediata mientras no haya contenido remoto.
+  de 498 KB con el CSS y el JS adentro, heredado de la versión que se abría con
+  doble clic. Separarlo en módulos permitiría sacar `'unsafe-inline'` y tener un
+  build, pero es reescribir el frontend entero con riesgo real de regresión y sin
+  ganancia visible para el usuario. Lo que sí está cerrado es la salida a
+  internet: `connect-src` sólo admite IPC.
 - **Las descargas fuera de los dos botones conocidos no están resueltas.** Si
   aparece otra función que baje un archivo, tiene que usar
   `window.diagnostico.guardarBytes`, no `a.download`.
-- **Tipografía del sistema.** Se sacaron las fuentes de Google para que la app
-  no dependa de la red; en Windows se ve en Segoe UI.
+- **Tipografía del sistema.** Se sacaron las fuentes de Google para que la app no
+  dependa de la red; en Windows se ve en Segoe UI.
 
 ## Publicar una versión
 
