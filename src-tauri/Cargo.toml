@@ -1,0 +1,23 @@
+[package]
+name = "diagnostico"
+version = "0.1.0"
+description = "Diagnóstico - app de escritorio"
+authors = ["Miguel Saa"]
+edition = "2021"
+rust-version = "1.77.2"
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+tauri = { version = "2", features = [] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+# rustls evita depender de OpenSSL en Windows.
+reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls"] }
+# Diálogo nativo para guardar archivos: la app no usa las descargas del webview.
+tauri-plugin-dialog = "2"
+# Abre enlaces externos en el navegador del sistema.
+tauri-plugin-opener = "2"
+# Decodifica el archivo que manda la página antes de escribirlo.
+base64 = "0.22"

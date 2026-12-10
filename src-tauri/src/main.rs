@@ -1,0 +1,509 @@
+// Diagnóstico · app de escritorio (Tauri v2)
+//
+// Las llamadas a las APIs de modelos salen por acá, no por el navegador
+// embebido: así no hay bloqueo por CORS y la app sólo puede hablar con los
+// destinos permitidos de esta lista, más los que el usuario habilite a mano.
+//
+// Nunca se guardan ni se devuelven las claves: los encabezados no se escriben
+// en ningún lado y los mensajes de error no repiten sus valores.
+
+#![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
+
+use std::time::Duration;
+
+use serde::{Deserialize, Serialize};
+use tauri::Manager;
+use tauri_plugin_dialog::DialogExt;
+use tauri_plugin_opener::OpenerExt;
+
+/// Proveedores habilitados de fábrica, sin configurar nada.
+const DESTINOS_FIJOS: &[&str] = &[
+    "api.openai.com",
+    "generativelanguage.googleapis.com",
+    "api.anthropic.com",
+    "api.deepseek.com",
+    "integrate.api.nvidia.com",
+    "api.mistral.ai",
+    "api.groq.com",
+    "openrouter.ai",
+    "api.x.ai",
+];
+
+/// Cuántos destinos propios puede habilitar el usuario.
+const MAX_DESTINOS_EXTRA: usize = 8;
+
+/// Tope de espera por llamada, en segundos.
+const TIEMPO_MAXIMO: u64 = 300;
+
+/// Tope de lectura de una respuesta, en bytes. Una URL base equivocada que
+/// devuelva un archivo enorme no puede colgar la app.
+const MAX_RESPUESTA: usize = 32 * 1024 * 1024;
+
+/// Encabezados que pone el cliente: si la página los manda, se descartan.
+const CABECERAS_IGNORADAS: &[&str] = &["host", "content-length", "connection", "accept-encoding"];
+
+#[derive(Deserialize)]
+struct Peticion {
+    method: String,
+    url: String,
+    #[serde(default)]
+    headers: Vec<(String, String)>,
+    #[serde(default)]
+    body: Option<String>,
+}
+
+#[derive(Serialize)]
+struct Respuesta {
+    status: u16,
+    ok: bool,
+    headers: Vec<(String, String)>,
+    body: String,
+}
+
+// ---------------------------------------------------------------- direcciones
+
+/// Devuelve true sólo para la propia máquina.
+fn es_local(host: &str) -> bool {
+    let h = host.trim_matches(|c| c == '[' || c == ']');
+    h.eq_ignore_ascii_case("localhost") || h == "127.0.0.1" || h == "::1"
+}
+
+/// Sólo se sale por https, salvo a la propia máquina (Ollama, LM Studio).
+fn esquema_seguro(esquema: &str, host: &str) -> bool {
+    match esquema {
+        "https" => true,
+        "http" => es_local(host),
+        _ => false,
+    }
+}
+
+/// Acepta nombres de dominio, no direcciones IP sueltas.
+fn host_valido(host: &str) -> bool {
+    if host.len() < 4 || host.len() > 253 {
+        return false;
+    }
+    if host.starts_with('.') || host.ends_with('.') {
+        return false;
+    }
+    if !host
+        .chars()
+        .all(|c| c.is_ascii_alphanumeric() || c == '.' || c == '-')
+    {
+        return false;
+    }
+    if host.chars().all(|c| c.is_ascii_digit() || c == '.') {
+        return false;
+    }
+    let mut etiquetas = 0;
+    for etiqueta in host.split('.') {
+        if etiqueta.is_empty() || etiqueta.len() > 63 {
+            return false;
+        }
+        if etiqueta.starts_with('-') || etiqueta.ends_with('-') {
+            return false;
+        }
+        etiquetas += 1;
+    }
+    etiquetas >= 2
+}
+
+/// Saca el dominio de lo que escribió la persona: acepta con esquema, con
+/// puerto, con ruta o pelado.
+fn normalizar_host(entrada: &str) -> Option<String> {
+    let crudo = entrada.trim();
+    if crudo.is_empty() {
+        return None;
+    }
+    let con_esquema = if crudo.contains("://") {
+        crudo.to_string()
+    } else {
+        format!("https://{crudo}")
+    };
+    let url = reqwest::Url::parse(&con_esquema).ok()?;
+    let host = url.host_str()?.to_ascii_lowercase();
+    let limpio = host.trim_matches(|c| c == '[' || c == ']').to_string();
+    if limpio.is_empty() {
+        None
+    } else {
+        Some(limpio)
+    }
+}
+
+/// Nombre de archivo sin rutas ni caracteres que Windows rechaza.
+fn nombre_archivo_seguro(nombre: &str) -> String {
+    let base = nombre
+        .rsplit(|c| c == '/' || c == '\\')
+        .next()
+        .unwrap_or("")
+        .trim();
+    let limpio: String = base
+        .chars()
+        .filter(|c| !matches!(c, '<' | '>' | ':' | '"' | '|' | '?' | '*' | '\0'))
+        .collect();
+    let limpio = limpio
+        .trim_matches(|c: char| c == '.' || c.is_whitespace())
+        .to_string();
+    if limpio.is_empty() {
+        "diagnostico.txt".to_string()
+    } else {
+        limpio
+    }
+}
+
+fn excede_tope(actual: usize, nuevo: usize) -> bool {
+    actual.saturating_add(nuevo) > MAX_RESPUESTA
+}
+
+// ------------------------------------------------------------- destinos extra
+
+fn archivo_destinos(app: &tauri::AppHandle) -> Result<std::path::PathBuf, String> {
+    let dir = app
+        .path()
+        .app_config_dir()
+        .map_err(|e| format!("No se pudo ubicar la carpeta de configuración: {e}"))?;
+    std::fs::create_dir_all(&dir).map_err(|e| format!("No se pudo crear la carpeta {dir:?}: {e}"))?;
+    Ok(dir.join("destinos-extra.json"))
+}
+
+fn leer_destinos_extra(app: &tauri::AppHandle) -> Vec<String> {
+    let Ok(ruta) = archivo_destinos(app) else {
+        return Vec::new();
+    };
+    let Ok(texto) = std::fs::read_to_string(&ruta) else {
+        return Vec::new();
+    };
+    serde_json::from_str::<Vec<String>>(&texto).unwrap_or_default()
+}
+
+fn lista_destinos(app: &tauri::AppHandle) -> Vec<String> {
+    let mut lista: Vec<String> = DESTINOS_FIJOS.iter().map(|d| d.to_string()).collect();
+    for host in leer_destinos_extra(app) {
+        if !lista.iter().any(|d| d.eq_ignore_ascii_case(&host)) {
+            lista.push(host);
+        }
+    }
+    lista.push("localhost".to_string());
+    lista
+}
+
+fn destino_permitido(app: &tauri::AppHandle, host: &str) -> bool {
+    if es_local(host) {
+        return true;
+    }
+    if DESTINOS_FIJOS.iter().any(|d| d.eq_ignore_ascii_case(host)) {
+        return true;
+    }
+    leer_destinos_extra(app)
+        .iter()
+        .any(|d| d.eq_ignore_ascii_case(host))
+}
+
+// ------------------------------------------------------------------- comandos
+
+/// Devuelve la lista de destinos habilitados.
+#[tauri::command]
+fn destinos_permitidos(app: tauri::AppHandle) -> Vec<String> {
+    lista_destinos(&app)
+}
+
+/// Habilita un destino propio (por ejemplo la URL base de "Otro").
+#[tauri::command]
+fn permitir_destino(app: tauri::AppHandle, host: String) -> Result<Vec<String>, String> {
+    let Some(host) = normalizar_host(&host) else {
+        return Err(format!(
+            "«{}» no parece una dirección válida. Ejemplo: api.miproveedor.com",
+            host.trim()
+        ));
+    };
+
+    // La propia máquina ya está permitida: no hay nada que guardar ni que
+    // rechazar. Antes esto devolvía error por no tener un punto en el nombre.
+    if es_local(&host) {
+        return Ok(lista_destinos(&app));
+    }
+
+    if !host_valido(&host) {
+        return Err(format!(
+            "«{host}» no parece un dominio válido. Ejemplo: api.miproveedor.com"
+        ));
+    }
+
+    let ya_esta = DESTINOS_FIJOS.iter().any(|d| d.eq_ignore_ascii_case(&host))
+        || leer_destinos_extra(&app)
+            .iter()
+            .any(|d| d.eq_ignore_ascii_case(&host));
+
+    if !ya_esta {
+        let mut extra = leer_destinos_extra(&app);
+        if extra.len() >= MAX_DESTINOS_EXTRA {
+            return Err(format!(
+                "Ya hay {MAX_DESTINOS_EXTRA} destinos propios. Quitá alguno antes de agregar otro."
+            ));
+        }
+        extra.push(host);
+        let ruta = archivo_destinos(&app)?;
+        let texto = serde_json::to_string_pretty(&extra)
+            .map_err(|e| format!("No se pudo preparar la lista de destinos: {e}"))?;
+        std::fs::write(&ruta, texto).map_err(|e| format!("No se pudo guardar la lista: {e}"))?;
+    }
+
+    Ok(lista_destinos(&app))
+}
+
+/// Lee el cuerpo con tope de tamaño.
+async fn leer_cuerpo(mut respuesta: reqwest::Response) -> Result<String, String> {
+    let mut acumulado: Vec<u8> = Vec::new();
+    while let Some(trozo) = respuesta
+        .chunk()
+        .await
+        .map_err(|e| format!("No se pudo leer la respuesta: {e}"))?
+    {
+        if excede_tope(acumulado.len(), trozo.len()) {
+            return Err(format!(
+                "La respuesta superó el tope de {} MB y se cortó. Revisá la URL base del proveedor.",
+                MAX_RESPUESTA / (1024 * 1024)
+            ));
+        }
+        acumulado.extend_from_slice(&trozo);
+    }
+    Ok(String::from_utf8_lossy(&acumulado).into_owned())
+}
+
+/// Único camino de salida a internet. Devuelve estado, encabezados y cuerpo.
+#[tauri::command]
+async fn http_request(app: tauri::AppHandle, req: Peticion) -> Result<Respuesta, String> {
+    let url = reqwest::Url::parse(&req.url).map_err(|e| format!("URL inválida: {e}"))?;
+
+    if !url.username().is_empty() || url.password().is_some() {
+        return Err("La URL no puede incluir usuario ni contraseña.".to_string());
+    }
+
+    let host = url
+        .host_str()
+        .ok_or_else(|| "La URL no tiene dominio.".to_string())?
+        .to_ascii_lowercase();
+
+    if !esquema_seguro(url.scheme(), &host) {
+        return Err(
+            "Sólo se permiten direcciones https (o http en localhost, para Ollama).".to_string(),
+        );
+    }
+
+    if !destino_permitido(&app, &host) {
+        return Err(format!(
+            "El destino «{host}» no está permitido. Si es tu proveedor, habilitalo con diagnostico.permitirDestino('{host}') y volvé a probar."
+        ));
+    }
+
+    let metodo = match req.method.to_ascii_uppercase().as_str() {
+        "GET" => reqwest::Method::GET,
+        "POST" => reqwest::Method::POST,
+        "PUT" => reqwest::Method::PUT,
+        "PATCH" => reqwest::Method::PATCH,
+        "DELETE" => reqwest::Method::DELETE,
+        "HEAD" => reqwest::Method::HEAD,
+        otro => return Err(format!("Método HTTP no soportado: {otro}")),
+    };
+
+    // Una redirección sólo se sigue si va al mismo destino: la clave no viaja
+    // a otro dominio.
+    let host_original = host.clone();
+    let cliente = reqwest::Client::builder()
+        .timeout(Duration::from_secs(TIEMPO_MAXIMO))
+        .redirect(reqwest::redirect::Policy::custom(move |intento| {
+            if intento.previous().len() >= 3 {
+                return intento.error("demasiadas redirecciones");
+            }
+            let mismo_destino = intento
+                .url()
+                .host_str()
+                .map(|h| h.eq_ignore_ascii_case(&host_original))
+                .unwrap_or(false);
+            if mismo_destino {
+                intento.follow()
+            } else {
+                intento.stop()
+            }
+        }))
+        .build()
+        .map_err(|e| format!("No se pudo preparar el cliente HTTP: {e}"))?;
+
+    let mut pedido = cliente.request(metodo, url);
+    for (nombre, valor) in &req.headers {
+        let Ok(cabecera) = reqwest::header::HeaderName::from_bytes(nombre.as_bytes()) else {
+            return Err(format!("Encabezado inválido: {nombre}"));
+        };
+        if CABECERAS_IGNORADAS.contains(&cabecera.as_str()) {
+            continue;
+        }
+        let Ok(v) = reqwest::header::HeaderValue::from_str(valor) else {
+            return Err(format!("Valor inválido en el encabezado «{nombre}»."));
+        };
+        pedido = pedido.header(cabecera, v);
+    }
+    if let Some(cuerpo) = req.body {
+        pedido = pedido.body(cuerpo);
+    }
+
+    let respuesta = pedido.send().await.map_err(|e| {
+        if e.is_timeout() {
+            format!("El proveedor no respondió en {TIEMPO_MAXIMO} segundos.")
+        } else if e.is_connect() {
+            format!("No se pudo conectar con «{host}». Revisá la conexión o la URL base.")
+        } else {
+            format!("Error de red: {e}")
+        }
+    })?;
+
+    let estado = respuesta.status();
+    let mut cabeceras = Vec::new();
+    for (nombre, valor) in respuesta.headers().iter() {
+        if let Ok(v) = valor.to_str() {
+            cabeceras.push((nombre.as_str().to_string(), v.to_string()));
+        }
+    }
+    let cuerpo = leer_cuerpo(respuesta).await?;
+
+    Ok(Respuesta {
+        status: estado.as_u16(),
+        ok: estado.is_success(),
+        headers: cabeceras,
+        body: cuerpo,
+    })
+}
+
+/// Guarda un archivo que arma la página, con el diálogo nativo de Windows.
+/// Devuelve la ruta elegida, o None si la persona canceló.
+#[tauri::command]
+async fn guardar_archivo(
+    app: tauri::AppHandle,
+    nombre: String,
+    base64: String,
+) -> Result<Option<String>, String> {
+    use base64::Engine;
+
+    let bytes = base64::engine::general_purpose::STANDARD
+        .decode(base64.as_bytes())
+        .map_err(|_| "El contenido del archivo llegó dañado.".to_string())?;
+
+    let sugerido = nombre_archivo_seguro(&nombre);
+    let ventana = app.clone();
+    let elegido = tauri::async_runtime::spawn_blocking(move || {
+        ventana
+            .dialog()
+            .file()
+            .set_title("Guardar archivo")
+            .set_file_name(&sugerido)
+            .blocking_save_file()
+    })
+    .await
+    .map_err(|e| format!("No se pudo abrir el diálogo para guardar: {e}"))?;
+
+    let Some(destino) = elegido else {
+        return Ok(None);
+    };
+    let ruta = destino
+        .into_path()
+        .map_err(|e| format!("No se pudo usar esa ubicación: {e}"))?;
+
+    std::fs::write(&ruta, bytes).map_err(|e| format!("No se pudo guardar el archivo: {e}"))?;
+    Ok(Some(ruta.display().to_string()))
+}
+
+/// Abre un enlace externo en el navegador del sistema. El webview no navega.
+#[tauri::command]
+fn abrir_enlace(app: tauri::AppHandle, url: String) -> Result<(), String> {
+    let destino = reqwest::Url::parse(&url).map_err(|_| "El enlace no es válido.".to_string())?;
+    if !matches!(destino.scheme(), "https" | "http") {
+        return Err("Sólo se abren enlaces http o https.".to_string());
+    }
+    app.opener()
+        .open_url(destino.as_str(), None::<&str>)
+        .map_err(|e| format!("No se pudo abrir el navegador: {e}"))
+}
+
+fn main() {
+    tauri::Builder::default()
+        .plugin(tauri_plugin_dialog::init())
+        .plugin(tauri_plugin_opener::init())
+        .invoke_handler(tauri::generate_handler![
+            http_request,
+            permitir_destino,
+            destinos_permitidos,
+            guardar_archivo,
+            abrir_enlace
+        ])
+        .run(tauri::generate_context!())
+        .expect("no se pudo iniciar Diagnóstico");
+}
+
+// --------------------------------------------------------------------- pruebas
+
+#[cfg(test)]
+mod pruebas {
+    use super::*;
+
+    #[test]
+    fn localhost_se_reconoce_en_todas_sus_formas() {
+        for host in ["localhost", "LOCALHOST", "127.0.0.1", "::1", "[::1]"] {
+            assert!(es_local(host), "{host} debería contar como local");
+        }
+        for host in ["localhost.evil.com", "127.0.0.2", "notlocalhost", "10.0.0.1"] {
+            assert!(!es_local(host), "{host} no debería contar como local");
+        }
+    }
+
+    #[test]
+    fn por_http_solo_se_sale_a_la_propia_maquina() {
+        assert!(esquema_seguro("https", "api.openai.com"));
+        assert!(esquema_seguro("http", "localhost"));
+        assert!(!esquema_seguro("http", "api.openai.com"));
+        assert!(!esquema_seguro("ftp", "api.openai.com"));
+        assert!(!esquema_seguro("file", "localhost"));
+    }
+
+    #[test]
+    fn los_dominios_validos_pasan_y_los_rotos_no() {
+        assert!(host_valido("api.miproveedor.com"));
+        assert!(host_valido("a-b.co"));
+        assert!(!host_valido("localhost"));
+        assert!(!host_valido("192.168.1.1"));
+        assert!(!host_valido("-malo.com"));
+        assert!(!host_valido("malo-.com"));
+        assert!(!host_valido("malo..com"));
+        assert!(!host_valido("malo.com."));
+        assert!(!host_valido("malo com"));
+        assert!(!host_valido(""));
+    }
+
+    #[test]
+    fn normalizar_host_acepta_las_formas_que_escribe_la_gente() {
+        assert_eq!(normalizar_host("api.foo.com").as_deref(), Some("api.foo.com"));
+        assert_eq!(
+            normalizar_host("https://api.foo.com/v1").as_deref(),
+            Some("api.foo.com")
+        );
+        assert_eq!(
+            normalizar_host("  API.Foo.com:443/v1  ").as_deref(),
+            Some("api.foo.com")
+        );
+        assert_eq!(normalizar_host("http://localhost:11434").as_deref(), Some("localhost"));
+        assert_eq!(normalizar_host("   ").as_deref(), None);
+    }
+
+    #[test]
+    fn el_nombre_del_archivo_no_puede_escaparse_de_la_carpeta() {
+        assert_eq!(nombre_archivo_seguro("../../evil.xlsx"), "evil.xlsx");
+        assert_eq!(nombre_archivo_seguro(r"..\..\evil.csv"), "evil.csv");
+        assert_eq!(nombre_archivo_seguro("Plantilla de ventas.xlsx"), "Plantilla de ventas.xlsx");
+        assert_eq!(nombre_archivo_seguro("a:b?.csv"), "ab.csv");
+        assert_eq!(nombre_archivo_seguro("..."), "diagnostico.txt");
+    }
+
+    #[test]
+    fn el_tope_de_respuesta_corta_justo_al_limite() {
+        assert!(!excede_tope(0, MAX_RESPUESTA));
+        assert!(excede_tope(1, MAX_RESPUESTA));
+        assert!(!excede_tope(MAX_RESPUESTA - 1, 1));
+    }
+}
