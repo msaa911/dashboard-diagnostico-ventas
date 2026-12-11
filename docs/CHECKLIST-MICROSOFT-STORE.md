@@ -17,7 +17,7 @@
 - [x] localStorage/AppData: el proceso empaquetado usó `%LOCALAPPDATA%\com.miguelsaa.diagnostico\EBWebView`, la misma ruta de la 0.1.3. Sin virtualización por ser full trust.
 - [x] Guía PDF: byte-idéntica dentro del paquete y `ShellExecuteW` bajo identidad devolvió éxito.
 - [x] Microsoft Store re-firma los MSIX sin costo; no hace falta certificado de CA para el envío.
-- [x] Política de privacidad redactada en `docs/PRIVACY.md` (falta publicarla).
+- [x] Política de privacidad redactada y publicada en `docs/PRIVACY.md` (commit `0ed7a3a`); URL pública verificada.
 
 ## 1. Cuenta de desarrollador (una vez, la hacés vos)
 
@@ -44,7 +44,7 @@ Notas:
 - [ ] Clasificación de edad: completar el cuestionario IARC (política 11.11.1).
 - [ ] Contacto de soporte: el repositorio o LinkedIn. Un correo público es opcional.
 - [ ] Precio: **gratis**, sin compras dentro de la app.
-- [ ] Requisitos del sistema: Windows 10 1903 o posterior, x64; internet solo para el chat opcional.
+- [ ] Requisitos del sistema: Windows 10 1903 o posterior, x64, con el runtime de WebView2; internet solo para el chat opcional.
 
 ## 3. Identidad definitiva del paquete
 
@@ -69,7 +69,7 @@ Dato importante: la identidad del paquete va a cambiar respecto de la prueba, pe
 
 ## 4. Política de privacidad
 
-- [ ] Commitear y pushear `docs/PRIVACY.md` a `main` **antes de enviar**. La URL tiene que estar viva para el revisor.
+- [x] Commiteada y pusheada a `main` (commits `6cf91e8` y `0ed7a3a`); la URL está viva y verificada.
 - [ ] URL pública:
 
   ```text
@@ -105,20 +105,18 @@ Requirement: Windows 10 1903+ x64 and the Microsoft Edge WebView2 Runtime (inclu
 Windows 11; already present on the vast majority of Windows 10 devices).
 ```
 
-## 6. WebView2: decisión pendiente
+## 6. WebView2: decisión tomada
 
-El manifiesto generado declara `MinVersion 10.0.18362.0` y no declara dependencia de WebView2.
+El manifiesto se queda con `MinVersion 10.0.18362.0` y no declara dependencia de WebView2.
 
 - Microsoft dice que el runtime Evergreen **viene incluido en Windows 11** y que la gran mayoría de los Windows 10 ya lo tienen; un número chico no.
 - El instalador NSIS resolvía esto con el bootstrapper. Un MSIX no tiene ese paso de instalación.
-- Opciones:
-  1. **Mantener 1903** y aceptar el caso borde (más alcance, riesgo bajo).
-  2. **Subir a `10.0.22000.0`** (solo Windows 11), donde el runtime está garantizado.
-  3. Declarar `win32dependencies:ExternalDependency` (la documentación lo describe para despliegue con App Installer; habría que confirmar que el Store lo acepta en este caso).
+- Declarar `win32dependencies:ExternalDependency` quedó **descartado**: Microsoft la respeta solo cuando instala App Installer; el Store instala por otro mecanismo y la ignora, y `makeappx` no la valida.
+- Si el runtime falta, la app muestra un diálogo nativo con el link oficial de descarga y no abre la ventana. No es un crash silencioso.
 
-Recomendación: mantener 1903 por alcance; si preferís garantía total en el primer arranque, subir a Windows 11.
+Decisión: **mantener Windows 10 1903** por alcance. Subir a Windows 11 no agrega garantía (ya incluye el runtime) y recorta toda la base de Windows 10.
 
-- [ ] Decidir y dejarlo escrito en la ficha.
+- [x] Decisión registrada; el manifiesto se queda en `10.0.18362.0`.
 
 ## 7. Riesgos y políticas a vigilar
 
@@ -161,6 +159,6 @@ El único costo es tiempo y la verificación de identidad.
 - Desinstalación de apps empaquetadas: <https://learn.microsoft.com/en-us/windows/msix/desktop/desktop-to-uwp-behind-the-scenes>
 - Guía de Tauri para Microsoft Store (vía EXE/MSI, la que no usamos): <https://v2.tauri.app/distribute/microsoft-store/>
 
-## 11. Nota de consistencia
+## 11. Consistencia documental
 
-El README (línea 171) dice que la configuración del webview está en `%APPDATA%\com.miguelsaa.diagnostico`. La evidencia en vivo muestra que el perfil web (localStorage e IndexedDB) está en `%LOCALAPPDATA%\com.miguelsaa.diagnostico\EBWebView`; `destinos-extra.json` sí está en `%APPDATA%`. Conviene corregir el README en otra pasada; no se tocó ahora.
+README corregido: documenta `%LOCALAPPDATA%\com.miguelsaa.diagnostico\EBWebView` para el perfil web (localStorage e IndexedDB) y `%APPDATA%\com.miguelsaa.diagnostico\destinos-extra.json` para los destinos propios.
