@@ -55,6 +55,11 @@
     if (u.protocol !== 'http:' && u.protocol !== 'https:') {
       return false;
     }
+    // El IPC de Tauri viaja por http://ipc.localhost. Si lo interceptamos, el
+    // invoke se reenvía a sí mismo y la app se queda sin puente.
+    if (u.hostname === 'ipc.localhost') {
+      return false;
+    }
     // Los archivos propios de la app se leen como siempre.
     return u.host !== window.location.host;
   }
