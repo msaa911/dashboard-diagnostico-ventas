@@ -120,6 +120,22 @@ if (typeof ventana.diagnostico.leerClave === 'function') {
   afirmar(llamadas[antes]?.cmd === 'leer_clave', 'leerClave no llamó a leer_clave');
 }
 
+// 7. La guía de uso sale por el puente: el botón de Inicio la abre con el
+//    visor del sistema. Si el comando nativo desaparece, el botón queda
+//    apuntando a la nada y el usuario no tiene cómo llegar a la guía.
+afirmar(
+  typeof ventana.diagnostico.abrirGuia === 'function',
+  'el puente no expone abrirGuia(): el botón "Ver guía de uso" no podría abrir el PDF'
+);
+if (typeof ventana.diagnostico.abrirGuia === 'function') {
+  antes = llamadas.length;
+  await ventana.diagnostico.abrirGuia().catch(() => {});
+  afirmar(
+    llamadas[antes]?.cmd === 'abrir_guia',
+    `abrirGuia no llamó a abrir_guia (cmd: ${llamadas[antes]?.cmd})`
+  );
+}
+
 if (fallos.length) {
   console.error(`FALLA ${ruta}`);
   for (const f of fallos) console.error(`  - ${f}`);
