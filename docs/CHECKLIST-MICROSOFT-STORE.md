@@ -83,7 +83,8 @@ Dato importante: la identidad del paquete va a cambiar respecto de la prueba, pe
 - `src-tauri/icons/` — set de Tauri. `icon.ico` incluye 16, 24, 32, 48, 64 y 256; la capa de 32 va primero. El 16 y el 24 usan la versión simplificada de una barra; de 32 para arriba, el diseño completo. `tauri.conf.json` declara `32x32.png`, `128x128.png`, `128x128@2x.png` e `icon.ico`.
 - `packaging/msix/Assets/` — set del paquete MSIX con los nombres canónicos (`Square44x44Logo`, `Square150x150Logo`, `Square310x310Logo`, `Wide310x150Logo`, `StoreLogo`) más las variantes `.scale-*` y `.targetsize-*`. Reemplaza el `Assets` de la plantilla de WinApp.
   - Las variantes chicas van con el nombre base canónico: `Square44x44Logo.targetsize-16/24/32/48/256`, incluidas `_altform-unplated` y `_altform-lightunplated`. Windows resuelve los qualifiers por el nombre que referencia el manifiesto: si el manifiesto dice `Assets\Square44x44Logo.png`, un archivo `AppList.targetsize-16.png` no se usa.
-- `packaging/store/icon-300x300.png` — para subir como 1:1 app tile icon en Store listings.
+- `packaging/store/icon-300x300.png` — para subir como 1:1 app tile icon en Store listings. PNG 32-bit RGBA, 96 dpi, 300×300 exactos.
+  - Recodificado desde RGB de 24 bits: Partner Center rechazó esa versión con "Invalid size" pese a medir 300×300. El casillero es opcional; sin él, la Store usa el logo del paquete.
 - `packaging/branding/icon-master-1024.png` — fuente; de acá se regenera todo el set.
 
 ## 4. Política de privacidad
