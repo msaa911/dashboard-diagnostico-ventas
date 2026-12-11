@@ -59,8 +59,8 @@ src-tauri/               la app nativa
   tauri.conf.json        ventana y CSP
   capabilities/          permisos del núcleo
 scripts/                 verificación y generación de iconos
-docs/                    material original: HTML suelto, zip de partida y la
-                         guía de uso, que además viaja dentro del instalador
+docs/                    política de privacidad, checklist de Store y la guía
+                         de uso, que además viaja dentro del instalador
 ```
 
 ## Compilar
