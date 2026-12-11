@@ -32,6 +32,16 @@ const DESTINOS_FIJOS: &[&str] = &[
 /// Cuántos destinos propios puede habilitar el usuario.
 const MAX_DESTINOS_EXTRA: usize = 8;
 
+/// Puertos de la propia máquina que la app acepta sin preguntar: son los que
+/// usan los servidores de modelos que la interfaz ofrece (Ollama y LM Studio).
+///
+/// Cualquier otro servicio local tiene que habilitarlo una persona con el
+/// mismo aviso nativo que un dominio nuevo. Por el puente, la página podría
+/// leer la respuesta de cualquier cosa que escuche en la máquina: un panel de
+/// router, un servidor de desarrollo, lo que sea. Que el destino sea local no
+/// lo vuelve inofensivo.
+const PUERTOS_LOCALES: &[u16] = &[11434, 1234];
+
 /// Tope de espera por llamada, en segundos.
 const TIEMPO_MAXIMO: u64 = 300;
 
@@ -95,6 +105,13 @@ fn esquema_seguro(esquema: &str, host: &str) -> bool {
         "http" => es_local(host),
         _ => false,
     }
+}
+
+/// True sólo para los puertos donde escuchan los servidores de modelos que la
+/// interfaz ofrece. Es la lista de lo que la app necesita para funcionar sin
+/// preguntar nada; cualquier otro puerto local pasa por la confirmación.
+fn puerto_local_conocido(puerto: Option<u16>) -> bool {
+    matches!(puerto, Some(p) if PUERTOS_LOCALES.contains(&p))
 }
 
 /// Acepta nombres de dominio, no direcciones IP sueltas.
@@ -243,9 +260,15 @@ fn lista_destinos(app: &tauri::AppHandle) -> Vec<String> {
     lista
 }
 
-fn destino_permitido(app: &tauri::AppHandle, host: &str) -> bool {
+fn destino_permitido(app: &tauri::AppHandle, host: &str, puerto: Option<u16>) -> bool {
     if es_local(host) {
-        return true;
+        // La propia máquina no es un cheque en blanco: sólo pasan los puertos
+        // de los servidores que la interfaz ofrece, o los que una persona
+        // habilitó a mano. Antes cualquier puerto local salía sin preguntar.
+        return puerto_local_conocido(puerto)
+            || leer_destinos_extra(app)
+                .iter()
+                .any(|d| d.eq_ignore_ascii_case(&etiqueta_local(host, puerto)));
     }
     if DESTINOS_FIJOS.iter().any(|d| d.eq_ignore_ascii_case(host)) {
         return true;
@@ -253,6 +276,15 @@ fn destino_permitido(app: &tauri::AppHandle, host: &str) -> bool {
     leer_destinos_extra(app)
         .iter()
         .any(|d| d.eq_ignore_ascii_case(host))
+}
+
+/// Cómo se anota un destino local habilitado a mano: con el puerto, porque en
+/// la misma máquina `:8080` y `:9090` son servicios distintos.
+fn etiqueta_local(host: &str, puerto: Option<u16>) -> String {
+    match puerto {
+        Some(p) => format!("{host}:{p}"),
+        None => host.to_string(),
+    }
 }
 
 // ------------------------------------------------------------------- comandos
@@ -269,7 +301,11 @@ fn destinos_permitidos(app: tauri::AppHandle) -> Vec<String> {
 /// host nuevo amplía de forma permanente los destinos a los que la app manda
 /// datos, así que no puede quedar al alcance de un script.
 #[tauri::command]
-async fn permitir_destino(app: tauri::AppHandle, host: String) -> Result<Vec<String>, String> {
+async fn permitir_destino(
+    app: tauri::AppHandle,
+    host: String,
+    puerto: Option<u16>,
+) -> Result<Vec<String>, String> {
     let Some(host) = normalizar_host(&host) else {
         return Err(format!(
             "«{}» no parece una dirección válida. Ejemplo: api.miproveedor.com",
@@ -277,9 +313,40 @@ async fn permitir_destino(app: tauri::AppHandle, host: String) -> Result<Vec<Str
         ));
     };
 
-    // La propia máquina ya está permitida: no hay nada que guardar ni que
-    // rechazar. Antes esto devolvía error por no tener un punto en el nombre.
+    // La propia máquina: los servidores que la interfaz ofrece ya están
+    // permitidos en su puerto de fábrica. Cualquier otro servicio local sí
+    // necesita confirmación, porque amplía lo que la página puede leer.
     if es_local(&host) {
+        if puerto_local_conocido(puerto) {
+            return Ok(lista_destinos(&app));
+        }
+        let etiqueta = etiqueta_local(&host, puerto);
+        if leer_destinos_extra(&app)
+            .iter()
+            .any(|d| d.eq_ignore_ascii_case(&etiqueta))
+        {
+            return Ok(lista_destinos(&app));
+        }
+        let mut extra = leer_destinos_extra(&app);
+        if extra.len() >= MAX_DESTINOS_EXTRA {
+            return Err(format!(
+                "Ya hay {MAX_DESTINOS_EXTRA} destinos propios. Quitá alguno antes de agregar otro."
+            ));
+        }
+
+        let mensaje = format!(
+            "¿Permitir que la app se conecte con «{etiqueta}»?\n\n\
+             Es un servicio en tu propia máquina, en un puerto que la app no usa \
+             de fábrica. Sólo aceptá si lo levantaste vos."
+        );
+        if !confirmar_destino(&app, mensaje).await? {
+            return Err(format!(
+                "No se habilitó «{etiqueta}». La app no va a conectarse con ese destino."
+            ));
+        }
+
+        extra.push(etiqueta);
+        guardar_destinos(&app, &extra)?;
         return Ok(lista_destinos(&app));
     }
 
@@ -302,50 +369,58 @@ async fn permitir_destino(app: tauri::AppHandle, host: String) -> Result<Vec<Str
             ));
         }
 
-        // El diálogo es bloqueante y no puede correr en el hilo principal.
-        //
-        // Se compara la etiqueta del botón en vez de usar `blocking_show()`, que
-        // devuelve un bool: acá sólo un «Permitir» literal habilita el destino.
-        // Cualquier otro desenlace (Cancelar, cerrar con la X, un resultado
-        // inesperado del sistema) deja la lista como estaba.
-        const ACEPTAR: &str = "Permitir";
-        let ventana = app.clone();
         let mensaje = format!(
             "¿Permitir que la app se conecte con «{host}»?\n\n\
              Sólo aceptá si es el proveedor que configuraste vos. \
              A partir de acá, la app puede mandarle tus preguntas y los totales de tu tablero."
         );
-        let resultado = tauri::async_runtime::spawn_blocking(move || {
-            use tauri_plugin_dialog::MessageDialogButtons;
-            ventana
-                .dialog()
-                .message(mensaje)
-                .title("Habilitar un proveedor")
-                .buttons(MessageDialogButtons::OkCancelCustom(
-                    ACEPTAR.to_string(),
-                    "Cancelar".to_string(),
-                ))
-                .blocking_show_with_result()
-        })
-        .await
-        .map_err(|e| format!("No se pudo abrir el aviso de confirmación: {e}"))?;
-
-        let aceptado = confirmacion_acepta(&resultado, ACEPTAR);
-
-        if !aceptado {
+        if !confirmar_destino(&app, mensaje).await? {
             return Err(format!(
                 "No se habilitó «{host}». La app no va a conectarse con ese destino."
             ));
         }
 
         extra.push(host);
-        let ruta = archivo_destinos(&app)?;
-        let texto = serde_json::to_string_pretty(&extra)
-            .map_err(|e| format!("No se pudo preparar la lista de destinos: {e}"))?;
-        std::fs::write(&ruta, texto).map_err(|e| format!("No se pudo guardar la lista: {e}"))?;
+        guardar_destinos(&app, &extra)?;
     }
 
     Ok(lista_destinos(&app))
+}
+
+/// Pide permiso con el aviso nativo de Windows y devuelve si la persona aceptó.
+///
+/// El diálogo es bloqueante y no puede correr en el hilo principal. Se compara
+/// la etiqueta del botón en vez de usar `blocking_show()`, que devuelve un
+/// bool: acá sólo un «Permitir» literal habilita el destino. Cualquier otro
+/// desenlace (Cancelar, cerrar con la X, un resultado inesperado del sistema)
+/// lo deja sin habilitar.
+async fn confirmar_destino(app: &tauri::AppHandle, mensaje: String) -> Result<bool, String> {
+    const ACEPTAR: &str = "Permitir";
+    let ventana = app.clone();
+    let resultado = tauri::async_runtime::spawn_blocking(move || {
+        use tauri_plugin_dialog::MessageDialogButtons;
+        ventana
+            .dialog()
+            .message(mensaje)
+            .title("Habilitar un proveedor")
+            .buttons(MessageDialogButtons::OkCancelCustom(
+                ACEPTAR.to_string(),
+                "Cancelar".to_string(),
+            ))
+            .blocking_show_with_result()
+    })
+    .await
+    .map_err(|e| format!("No se pudo abrir el aviso de confirmación: {e}"))?;
+
+    Ok(confirmacion_acepta(&resultado, ACEPTAR))
+}
+
+/// Escribe la lista de destinos propios en disco.
+fn guardar_destinos(app: &tauri::AppHandle, extra: &[String]) -> Result<(), String> {
+    let ruta = archivo_destinos(app)?;
+    let texto = serde_json::to_string_pretty(extra)
+        .map_err(|e| format!("No se pudo preparar la lista de destinos: {e}"))?;
+    std::fs::write(&ruta, texto).map_err(|e| format!("No se pudo guardar la lista: {e}"))
 }
 
 /// Lee el cuerpo con tope de tamaño.
@@ -387,7 +462,7 @@ async fn http_request(app: tauri::AppHandle, req: Peticion) -> Result<Respuesta,
         );
     }
 
-    if !destino_permitido(&app, &host) {
+    if !destino_permitido(&app, &host, url.port_or_known_default()) {
         return Err(format!(
             "El destino «{host}» no está permitido. Si es tu proveedor, habilitalo con diagnostico.permitirDestino('{host}') y volvé a probar."
         ));
@@ -522,6 +597,45 @@ fn abrir_enlace(app: tauri::AppHandle, url: String) -> Result<(), String> {
         .map_err(|e| format!("No se pudo abrir el navegador: {e}"))
 }
 
+/// Nombre del servicio y del usuario con el que la clave vive en el
+/// Administrador de credenciales de Windows.
+const SERVICIO_CLAVE: &str = "com.miguelsaa.diagnostico";
+const USUARIO_CLAVE: &str = "api-key";
+
+/// Guarda la clave de API en el Administrador de credenciales de Windows.
+///
+/// Ahí el sistema la cifra con la cuenta del usuario (DPAPI) y deja de estar en
+/// texto plano dentro de `%APPDATA%`. No es una bóveda: un programa que corra
+/// con tu misma sesión puede pedirla igual. Lo que sí evita es que quede
+/// legible en un archivo copiable.
+#[tauri::command]
+fn guardar_clave(clave: String) -> Result<(), String> {
+    let entrada = keyring::Entry::new(SERVICIO_CLAVE, USUARIO_CLAVE)
+        .map_err(|e| format!("No se pudo abrir el Administrador de credenciales: {e}"))?;
+    if clave.is_empty() {
+        // Borrar y "no había nada" son lo mismo desde afuera.
+        return match entrada.delete_credential() {
+            Ok(()) | Err(keyring::Error::NoEntry) => Ok(()),
+            Err(e) => Err(format!("No se pudo borrar la clave guardada: {e}")),
+        };
+    }
+    entrada
+        .set_password(&clave)
+        .map_err(|e| format!("No se pudo guardar la clave: {e}"))
+}
+
+/// Devuelve la clave guardada, o None si todavía no hay ninguna.
+#[tauri::command]
+fn leer_clave() -> Result<Option<String>, String> {
+    let entrada = keyring::Entry::new(SERVICIO_CLAVE, USUARIO_CLAVE)
+        .map_err(|e| format!("No se pudo abrir el Administrador de credenciales: {e}"))?;
+    match entrada.get_password() {
+        Ok(clave) => Ok(Some(clave)),
+        Err(keyring::Error::NoEntry) => Ok(None),
+        Err(e) => Err(format!("No se pudo leer la clave guardada: {e}")),
+    }
+}
+
 fn main() {
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
@@ -531,7 +645,9 @@ fn main() {
             permitir_destino,
             destinos_permitidos,
             guardar_archivo,
-            abrir_enlace
+            abrir_enlace,
+            guardar_clave,
+            leer_clave
         ])
         .run(tauri::generate_context!())
         .expect("no se pudo iniciar Diagnóstico");
@@ -687,5 +803,44 @@ mod pruebas {
                 "{resultado:?} no debería habilitar el destino"
             );
         }
+    }
+
+    #[test]
+    fn los_puertos_locales_conocidos_pasan_y_el_resto_no() {
+        // Ollama y LM Studio: los servidores que la interfaz ofrece.
+        assert!(puerto_local_conocido(Some(11434)));
+        assert!(puerto_local_conocido(Some(1234)));
+
+        // Cualquier otro puerto de la propia máquina exige confirmación.
+        for puerto in [Some(80), Some(443), Some(8080), Some(9090), Some(11435), None] {
+            assert!(
+                !puerto_local_conocido(puerto),
+                "{puerto:?} no debería pasar sin confirmación"
+            );
+        }
+    }
+
+    #[test]
+    fn un_destino_local_se_anota_con_su_puerto() {
+        // En la misma máquina, dos puertos son dos servicios distintos: si se
+        // anotaran sólo por host, habilitar :8080 habilitaría también :9090.
+        assert_eq!(etiqueta_local("localhost", Some(8080)), "localhost:8080");
+        assert_eq!(etiqueta_local("127.0.0.1", Some(9090)), "127.0.0.1:9090");
+        // Sin puerto explícito se cae al host pelado, que es lo que ya había.
+        assert_eq!(etiqueta_local("api.proveedor.com", None), "api.proveedor.com");
+    }
+
+    #[test]
+    fn el_puerto_por_defecto_del_esquema_se_resuelve_bien() {
+        // Lo que decide http_request: sin puerto explícito, https es 443 y http
+        // es 80. Ninguno de los dos pasa el filtro local, así que una URL base
+        // mal escrita no se cuela como si fuera Ollama.
+        let https = reqwest::Url::parse("https://api.openai.com/v1").unwrap();
+        assert_eq!(https.port_or_known_default(), Some(443));
+        assert!(!puerto_local_conocido(https.port_or_known_default()));
+
+        let local = reqwest::Url::parse("http://localhost:11434/v1").unwrap();
+        assert_eq!(local.port_or_known_default(), Some(11434));
+        assert!(puerto_local_conocido(local.port_or_known_default()));
     }
 }

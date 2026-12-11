@@ -131,6 +131,12 @@ Un solo comando, `http_request`, y con estas reglas.
   habilitado a mano. Un destino propio se habilita **con un aviso nativo que
   confirma la persona**: la página no puede sumar uno por su cuenta. Se guardan
   hasta 8 en `%APPDATA%\com.miguelsaa.diagnostico\destinos-extra.json`.
+- **La propia máquina no es un cheque en blanco.** Sólo pasan los puertos donde
+  escuchan los servidores que la interfaz ofrece: **11434** (Ollama) y **1234**
+  (LM Studio). Cualquier otro puerto local —un panel de router, un servidor de
+  desarrollo, cualquier cosa que escuche en la máquina— necesita que una persona
+  lo habilite con el mismo aviso, y queda anotado como `host:puerto`, porque en
+  la misma máquina dos puertos son dos servicios distintos.
 - Las redirecciones se siguen sólo si van al mismo dominio. Si el proveedor
   manda a otro lado, se corta ahí: la clave no viaja.
 - Las claves no se escriben en logs ni en mensajes de error.
@@ -160,9 +166,13 @@ y la confirmación de arriba.
 
 ## Qué se guarda y dónde
 
-- **Configuración del proveedor y la clave de API**: en el almacenamiento del
-  webview, en `%APPDATA%\com.miguelsaa.diagnostico`. La clave queda en texto
-  plano, igual que en la versión de navegador. Ver "Decisiones y límites".
+- **Configuración del proveedor**: en el almacenamiento del webview, en
+  `%APPDATA%\com.miguelsaa.diagnostico`.
+- **La clave de API**: en el Administrador de credenciales de Windows, cifrada
+  por el sistema con la cuenta del usuario. No queda en texto plano en disco. Si
+  venías de una versión anterior, al abrir la app se mueve sola y se borra la
+  copia vieja. En la versión de navegador sigue en el almacenamiento del
+  navegador, porque ahí no existe el Administrador de credenciales.
 - **Destinos propios**: en `destinos-extra.json`, en la misma carpeta.
 - **Los datos cargados**: en IndexedDB, también dentro del perfil de la app.
 
@@ -187,13 +197,12 @@ qué la cambiaría.
 - **Sin firma digital.** Windows muestra el aviso de SmartScreen al instalar.
   Firmar hoy requiere un certificado en token físico o un servicio en la nube, y
   no está hecho. No afecta el funcionamiento: es fricción en la instalación.
-- **La clave de API no está cifrada.** Se guarda en el almacenamiento del
-  webview, dentro de `%APPDATA%\com.miguelsaa.diagnostico`, en texto plano. Es
-  el mismo comportamiento que tenía la versión de navegador, así que no es una
-  regresión, pero tampoco es lo que corresponde en una app de escritorio. El
-  paso siguiente es el Administrador de credenciales de Windows (`keyring`) con
-  migración al abrir; no está hecho porque cambia el flujo de configuración y
-  necesita prueba manual de la interfaz.
+- **La clave de API está cifrada, con un alcance acotado.** Vive en el
+  Administrador de credenciales de Windows, donde el sistema la cifra con tu
+  cuenta (DPAPI). Eso evita que quede legible en un archivo copiable, en un
+  respaldo o en una carpeta sincronizada. **No** protege de un programa que
+  corra con tu misma sesión: ese puede pedirla igual. Nada en Windows protege
+  de eso sin una contraseña maestra que el usuario tenga que escribir.
 - **Los datasets tampoco están cifrados.** Viven en IndexedDB, dentro del mismo
   perfil. Quien tenga acceso a tu sesión de Windows puede leerlos.
 - **El frontend no tiene pruebas de comportamiento.** Los cinco chequeos
@@ -203,15 +212,23 @@ qué la cambiaría.
   Que cada botón haga lo que promete se prueba a mano con la lista de arriba. La
   lógica nativa sí tiene pruebas unitarias, porque ahí está lo que puede filtrar
   datos o romper el arranque.
-- **`script-src` y `style-src` admiten contenido en línea.** El HTML es un solo
-  archivo de 498 KB con el CSS y el JS adentro, heredado de la versión que se
-  abría con doble clic. Separarlo en módulos permitiría sacar `'unsafe-inline'` y
+- **`script-src` no admite contenido en línea.** Tauri calcula un hash SHA-256
+  por cada `<script>` en línea del HTML y lo agrega a `script-src` al servir la
+  página, así que un script inyectado no ejecuta: el hash no coincide. Está
+  comprobado contra el binario, no deducido. Por eso `'unsafe-inline'` ya no
+  aparece ahí: con un hash presente la especificación de CSP lo ignora, así que
+  no protegía nada y sólo hacía dudar a quien leyera la configuración.
+  `check-csp.mjs` falla si reaparece.
+- **`style-src-attr 'unsafe-inline'` sí es necesario.** Tauri inyecta un `nonce`
+  en `style-src`, y por la especificación, cuando hay un nonce o un hash,
+  `'unsafe-inline'` se ignora. Sin `style-src-attr`, los 22 atributos
+  `style="..."` del HTML quedan muertos y el tablero se desarma. No es un
+  descuido.
+- **El frontend sigue siendo un solo archivo.** Separarlo en módulos permitiría
   tener un build, pero es reescribir el frontend entero con riesgo real de
-  regresión y sin ganancia visible para el usuario. `style-src-attr
-  'unsafe-inline'` no es un descuido: sin esa directiva, el `nonce` que Tauri
-  agrega a `style-src` deja sin efecto los 22 atributos `style="..."` del HTML y
-  el tablero se desarma. Lo que sí está cerrado es la salida a internet:
-  `connect-src` sólo admite IPC.
+  regresión y sin ganancia visible para el usuario. Lo que importa está
+  cerrado: `connect-src` sólo admite IPC, así que la página no tiene salida
+  propia a internet.
 - **Las descargas fuera de los dos botones conocidos no están resueltas.** Si
   aparece otra función que baje un archivo, tiene que usar
   `window.diagnostico.guardarBytes`, no `a.download`.

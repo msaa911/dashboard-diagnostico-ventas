@@ -58,10 +58,29 @@ afirmar(!/https?:\/\//i.test(sinIpc), 'la CSP autoriza un host remoto');
 afirmar(/connect-src[^;]*ipc:/i.test(csp), 'la CSP no permite el canal IPC en connect-src');
 afirmar(/script-src[^;]*'self'/i.test(csp), "la CSP no permite scripts propios con script-src 'self'");
 
+// 4. 'unsafe-inline' en script-src o style-src es letra muerta y engañosa.
+//
+// Tauri no aplica la CSP tal cual: antes de servir la página le agrega un nonce
+// a style-src y un hash SHA-256 por cada script en línea (tauri-codegen,
+// inject_script_hashes) o un nonce por cada <style>. Por la especificación de
+// CSP, en cuanto hay un nonce o un hash, 'unsafe-inline' se ignora. Dejarlo
+// escrito hace creer que la página ejecuta código en línea sin restricción
+// cuando no es así, y tienta a alguien a confiar en él.
+//
+// style-src-attr es la excepción: Tauri no lo toca, así que ahí 'unsafe-inline'
+// es lo único que mantiene vivos los atributos style="...".
+for (const directiva of ['script-src', 'style-src']) {
+  if (directivas[directiva] && /'unsafe-inline'/.test(directivas[directiva])) {
+    fallos.push(
+      `${directiva} declara 'unsafe-inline': Tauri lo neutraliza con nonce/hash, así que no protege nada y sólo confunde`
+    );
+  }
+}
+
 if (fallos.length) {
   console.error('\nFALLA la CSP');
   for (const f of fallos) console.error(`  - ${f}`);
   process.exit(1);
 }
 
-console.log(`csp OK: style-src-attr permite estilos en línea y no hay handlers inline`);
+console.log(`csp OK: sin handlers inline y sin 'unsafe-inline' donde Tauri lo neutraliza`);

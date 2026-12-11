@@ -22,3 +22,4 @@ tauri-plugin-dialog = "2"
 tauri-plugin-opener = "2"
 # Decodifica el archivo que manda la página antes de escribirlo.
 base64 = "0.22"
+keyring = { version = "3.6.3", features = ["windows-native"] }

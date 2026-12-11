@@ -1304,6 +1304,42 @@ const LS_KEY = "diag-ventas-ia-v1";
 const ES_APP = !!window.__DIAGNOSTICO_ES_APP;
 let CFG = { provider: "openai", base: PROVIDERS.openai.base, key: "", model: "" };
 try { const s = JSON.parse(localStorage.getItem(LS_KEY) || "null"); if (s && PROVIDERS[s.provider]) CFG = s; } catch (e) { /* sin almacenamiento */ }
+
+// En la app la clave no se guarda con el resto de la configuración: va al
+// Administrador de credenciales de Windows, donde el sistema la cifra con la
+// cuenta del usuario. El resto (proveedor, base, modelo) sigue en localStorage.
+// En el navegador no hay comando nativo, así que la clave se queda como estaba.
+const hayKeyring = () => ES_APP && window.diagnostico && typeof window.diagnostico.guardarClave === "function";
+
+// Guarda la configuración. En la app deja la clave afuera a propósito.
+function guardarCfg() {
+  try {
+    const copia = { ...CFG };
+    if (hayKeyring()) delete copia.key;
+    localStorage.setItem(LS_KEY, JSON.stringify(copia));
+  } catch (e) { /* sin almacenamiento */ }
+}
+
+// Trae la clave del Administrador de credenciales, y de paso limpia la que
+// haya quedado en texto plano de una versión anterior. Si algo falla, deja la
+// configuración como estaba: no se pierde la clave ni se rompe el arranque.
+async function cargarClave() {
+  if (!hayKeyring() || typeof window.diagnostico.leerClave !== "function") return;
+  // Un proveedor que no usa clave (Ollama, LM Studio local) no debe recibir ni
+  // conservar una clave vieja de otro proveedor.
+  if (PROVIDERS[CFG.provider]?.noKey) {
+    if (CFG.key) { CFG.key = ""; guardarCfg(); }
+    return;
+  }
+  const enTextoPlano = CFG.key || "";
+  let guardada = null;
+  try { guardada = await window.diagnostico.leerClave(); } catch (e) { return; }
+  if (guardada) { CFG.key = guardada; if (enTextoPlano) guardarCfg(); return; }
+  if (enTextoPlano) {
+    try { await window.diagnostico.guardarClave(enTextoPlano); } catch (e) { return; }
+    guardarCfg();
+  }
+}
 const isConfigured = () => !!CFG.model && (PROVIDERS[CFG.provider].noKey || !!CFG.key) && !!(CFG.base || PROVIDERS[CFG.provider].base);
 function modelLabel() { $("#modelLabel").textContent = isConfigured() ? `${PROVIDERS[CFG.provider].name} · ${CFG.model}` : "Sin IA configurada"; }
 
@@ -1610,10 +1646,10 @@ document.addEventListener("click", e => {
 // App de escritorio: habilita el destino del proveedor antes de llamarlo.
 async function habilitarDestino(base) {
   if (!window.diagnostico || !base) return true;
-  let host = "";
-  try { host = new URL(base).hostname; } catch (e) { return true; }
+  let host = "", puerto = null;
+  try { const u = new URL(base); host = u.hostname; puerto = u.port ? Number(u.port) : null; } catch (e) { return true; }
   if (!host) return true;
-  try { await window.diagnostico.permitirDestino(host); return true; }
+  try { await window.diagnostico.permitirDestino(host, puerto); return true; }
   catch (e) { showTest("ko", "No se pudo habilitar " + host + ": " + (e && e.message ? e.message : String(e))); return false; }
 }
 async function testConnection() {
@@ -1878,7 +1914,15 @@ async function init() {
     if (!draft.model) return showTest("ko", "Falta el modelo.");
     if (!(await habilitarDestino(draft.base))) return;
     CFG = { ...draft };
-    try { localStorage.setItem(LS_KEY, JSON.stringify(CFG)); } catch (e) { /* sin almacenamiento */ }
+    // La clave va al Administrador de credenciales; si eso falla, se avisa y no
+    // se guarda nada a medias. Con la clave vacía se borra la anterior: si no,
+    // una clave vieja sobreviviría al cambio de proveedor y volvería a viajar
+    // en la próxima llamada.
+    if (hayKeyring()) {
+      try { await window.diagnostico.guardarClave(CFG.key || ""); }
+      catch (e) { return showTest("ko", "No se pudo guardar la clave en el Administrador de credenciales: " + (e && e.message ? e.message : String(e))); }
+    }
+    guardarCfg();
     modelLabel(); closeCfg(); toast(`Listo: usando ${p.name} · ${CFG.model}`);
     if (pendingQ) { const q = pendingQ; pendingQ = null; const b = $("#chatBody"); b.lastElementChild?.remove(); if (b.lastElementChild?.classList.contains("msg-u")) b.lastElementChild.remove(); if (!b.children.length) HISTORY = []; openChat(); send(q); }
     else if (!HISTORY.length) renderWelcomeChat();
@@ -1889,9 +1933,14 @@ async function init() {
   document.addEventListener("keydown", e => { if (e.key === "Escape" && document.body.classList.contains("chat-open") && !document.querySelector("dialog[open]")) closeChat(); });
 
   // datos: los del usuario si ya los cargó; si no, pantalla de bienvenida
-  if (ES_APP) { const kn = document.getElementById("keyNote"); if (kn) kn.textContent = "La clave se guarda en este equipo, en los datos de la app, y viaja únicamente al proveedor elegido."; }
-  modelLabel();
+  if (ES_APP) { const kn = document.getElementById("keyNote"); if (kn) kn.textContent = "La clave se guarda cifrada en el Administrador de credenciales de Windows y viaja únicamente al proveedor elegido."; }
+  // El tablero se arma primero, de forma síncrona. La clave del Administrador
+  // de credenciales es lo único que se espera, y se espera recién acá: si se
+  // esperara antes, el callback de `document.fonts` correría con el período
+  // todavía vacío y `renderEvo()` fallaría.
   loadEmbedded(); resetState(); renderAll();
+  await cargarClave();
+  modelLabel(); renderWelcomeChat();
   if (await restoreDataset()) { resetState(); renderAll(); }
   else $("#welcome").hidden = false;
 }

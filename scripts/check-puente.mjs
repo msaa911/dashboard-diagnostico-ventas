@@ -79,6 +79,47 @@ afirmar(
   'guardarBytes no llamó a guardar_archivo'
 );
 
+// 5. permitirDestino tiene que mandar el puerto: sin él, el lado nativo no
+//    puede distinguir Ollama (11434) de cualquier otro servicio local.
+antes = llamadas.length;
+await ventana.diagnostico.permitirDestino('localhost', 9090).catch(() => {});
+afirmar(
+  llamadas.length === antes + 1 &&
+    llamadas[antes].cmd === 'permitir_destino' &&
+    llamadas[antes].args.puerto === 9090,
+  `permitirDestino no mandó el puerto al comando nativo (args: ${JSON.stringify(llamadas[antes]?.args)})`
+);
+
+// Y sin puerto tiene que viajar null, no 0 ni undefined.
+antes = llamadas.length;
+await ventana.diagnostico.permitirDestino('api.proveedor.com').catch(() => {});
+afirmar(
+  llamadas[antes].args.puerto === null,
+  `permitirDestino sin puerto mandó ${JSON.stringify(llamadas[antes]?.args.puerto)} en lugar de null`
+);
+
+// 6. La clave de API sale por el puente, no se guarda en el webview: si estos
+//    comandos desaparecen, la clave vuelve al almacenamiento en texto plano.
+for (const [metodo, cmd] of [['guardarClave', 'guardar_clave'], ['leerClave', 'leer_clave']]) {
+  afirmar(
+    typeof ventana.diagnostico[metodo] === 'function',
+    `el puente no expone ${metodo}(): la clave no tendría dónde guardarse cifrada`
+  );
+}
+if (typeof ventana.diagnostico.guardarClave === 'function') {
+  antes = llamadas.length;
+  await ventana.diagnostico.guardarClave('secreta').catch(() => {});
+  afirmar(
+    llamadas[antes]?.cmd === 'guardar_clave' && llamadas[antes]?.args.clave === 'secreta',
+    `guardarClave no llamó a guardar_clave con la clave (args: ${JSON.stringify(llamadas[antes]?.args)})`
+  );
+}
+if (typeof ventana.diagnostico.leerClave === 'function') {
+  antes = llamadas.length;
+  await ventana.diagnostico.leerClave().catch(() => {});
+  afirmar(llamadas[antes]?.cmd === 'leer_clave', 'leerClave no llamó a leer_clave');
+}
+
 if (fallos.length) {
   console.error(`FALLA ${ruta}`);
   for (const f of fallos) console.error(`  - ${f}`);

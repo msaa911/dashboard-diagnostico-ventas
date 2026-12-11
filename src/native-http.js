@@ -215,13 +215,21 @@
   // Para cuando la app quiera habilitar el proveedor propio ("Otro").
   window.diagnostico = {
     hayApp: true,
-    permitirDestino: function (host) {
-      return invocar('permitir_destino', { host: String(host) });
+    permitirDestino: function (host, puerto) {
+      return invocar('permitir_destino', { host: String(host), puerto: puerto == null ? null : Number(puerto) });
     },
     destinosPermitidos: function () {
       return invocar('destinos_permitidos', {});
     },
     guardarBytes: guardarBytes,
     abrirEnlace: abrirEnlace,
+    // La clave de API vive en el Administrador de credenciales de Windows, no
+    // en el almacenamiento del webview: así no queda en texto plano en disco.
+    guardarClave: function (clave) {
+      return invocar('guardar_clave', { clave: String(clave == null ? '' : clave) });
+    },
+    leerClave: function () {
+      return invocar('leer_clave', {});
+    },
   };
 })();

@@ -42,10 +42,49 @@ if (/IDB\.del\(\)/.test(html)) {
   errores.push('IDB.del() sigue en el código: «Ver ejemplo» no debe borrar el dataset');
 }
 
+// 2. init() no puede esperar nada antes de armar el tablero.
+//
+// El bug que motivó este chequeo: se agregó `await cargarClave()` antes de
+// `loadEmbedded()`, y en esa ventana el callback de `document.fonts.ready`
+// corría `renderEvo()` con el período todavía vacío. Resultado: una excepción
+// en cada arranque que ningún chequeo veía, porque sólo se nota en la consola.
+// La regla: en init(), ningún `await` a nivel de sentencia puede aparecer antes
+// de la última llamada a `loadEmbedded()` (la del arranque, no la del handler
+// de «Ver ejemplo»).
+const inicio = html.search(/async function init\(\)\s*\{/);
+if (inicio === -1) {
+  errores.push('no encuentro async function init()');
+} else {
+  // Recorto el cuerpo contando llaves, para no confundirme con las de adentro.
+  let i = html.indexOf('{', inicio), nivel = 0, fin = -1;
+  for (let j = i; j < html.length; j++) {
+    if (html[j] === '{') nivel++;
+    else if (html[j] === '}') { nivel--; if (nivel === 0) { fin = j; break; } }
+  }
+  const cuerpo = fin === -1 ? '' : html.slice(i, fin);
+  if (!cuerpo) {
+    errores.push('no pude delimitar el cuerpo de init()');
+  } else {
+    // Un await "de sentencia" arranca la línea. Los que van dentro de una
+    // expresión (`if (!(await f()))`, `await x` como argumento) no cuentan.
+    const awaitLinea = cuerpo.match(/\n[ \t]*await\b/);
+    const posAwait = awaitLinea ? awaitLinea.index : -1;
+    const posTablero = cuerpo.lastIndexOf('loadEmbedded(');
+    if (posTablero === -1) {
+      errores.push('init() ya no llama a loadEmbedded()');
+    } else if (posAwait !== -1 && posAwait < posTablero) {
+      const linea = html.slice(0, inicio + i + posAwait).split('\n').length;
+      errores.push(
+        `init() espera algo (await, línea ${linea}) antes de loadEmbedded(): en esa ventana el callback de document.fonts renderiza con el período vacío`
+      );
+    }
+  }
+}
+
 if (errores.length) {
   console.error(`\n${errores.length} problema(s):`);
   for (const e of errores) console.error(`  - ${e}`);
   process.exit(1);
 }
 
-console.log(`html OK: ${bloques.length} bloque(s) de script compilan`);
+console.log(`html OK: ${bloques.length} bloque(s) de script compilan y el tablero se arma antes de esperar`);
