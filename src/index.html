@@ -338,7 +338,7 @@ body.chat-open .fit{height:var(--hs)}
       </div>
     </div>
     <div class="actions">
-      <input type="file" id="fileIn" accept=".xlsx,.xls,.csv" multiple hidden>
+      <input type="file" id="fileIn" accept=".xlsx,.xlsm,.xls,.ods,.csv" multiple hidden>
       <button class="btn" id="btnLoad" title="Cargar mis Excel de ventas"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 15V3M7 8l5-5 5 5M5 21h14"/></svg><span class="t">Cargar mis Excel</span></button>
       <button class="btn" id="btnCfg" title="Configurar IA"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg><span class="t">Configurar IA</span></button>
       <button class="btn primary" id="btnAsk"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg><span class="t">Preguntale a tus datos</span></button>
@@ -429,7 +429,8 @@ body.chat-open .fit{height:var(--hs)}
       <section class="cta">
         <div style="min-width:0;flex:1 1 360px">
           <div class="eyebrow">Siguiente paso</div><h3>Esto es lo que se ve con un Excel.</h3>
-          <p>Imaginá tus ventas conectadas a tu sistema, actualizadas solas y con alertas cuando un cliente deja de comprar o un margen se cae. Lo armamos a la medida de tu negocio.</p>
+          <p>Imaginá tus ventas conectadas a tu sistema, actualizadas solas y con alertas cuando un cliente deja de comprar o un margen se cae.</p>
+          <p style="margin-top:8px">Se regala tal cual está, sin soporte. ¿Necesitás algo a medida?</p>
           <div class="contact" style="margin-top:8px">linkedin.com/in/miguelsaa</div>
         </div>
         <a class="btn" href="https://www.linkedin.com/in/miguelsaa/" target="_blank" rel="noopener">Escribime en LinkedIn</a>
@@ -491,7 +492,7 @@ body.chat-open .fit{height:var(--hs)}
       <p class="lead">Cargá las ventas de tu negocio y en segundos ves cuánto crecés, dónde perdés margen y qué clientes están dejando de comprar. Después le preguntás a tus datos lo que quieras.</p>
       <ol class="steps">
         <li><span class="n">1</span><div><b>Exportá tus ventas</b><span>Desde tu sistema o tu planilla. Alcanza con las ventas diarias por cliente y por producto.</span></div></li>
-        <li><span class="n">2</span><div><b>Arrastrá el archivo acá</b><span>Excel o CSV. Si tenés un archivo por mes, subilos todos juntos.</span></div></li>
+        <li><span class="n">2</span><div><b>Arrastrá el archivo acá</b><span>Excel (.xlsx, .xlsm o .xls), OpenDocument (.ods) o CSV. Si tenés un archivo por mes, subilos todos juntos.</span></div></li>
         <li><span class="n">3</span><div><b>Confirmá las columnas</b><span>La app las reconoce sola. Vos solo revisás que estén bien.</span></div></li>
         <li><span class="n">4</span><div><b>Preguntale a tus datos</b><span>Opcional: conectá la IA que prefieras con tu propia clave.</span></div></li>
       </ol>
@@ -1116,7 +1117,7 @@ let IMPORT = null; // { sheets, main, headers, hi, map }
 function pickFiles() { $("#fileIn").click(); }
 async function startImport(files) {
   files = [...files].filter(f => /\.(xlsx|xlsm|xls|csv|ods)$/i.test(f.name));
-  if (!files.length) { toast("Elegí archivos de Excel (.xlsx o .xls) o CSV."); return; }
+  if (!files.length) { toast("Elegí archivos de Excel (.xlsx, .xlsm o .xls), OpenDocument (.ods) o CSV."); return; }
   if (!window.XLSX) { toast("No se pudo cargar el lector de Excel. Revisá tu conexión a internet y volvé a intentar."); return; }
   let sheets;
   try { sheets = await readFiles(files); } catch (e) { toast("No pude leer el archivo. ¿Está abierto en otro programa o protegido con contraseña?"); return; }

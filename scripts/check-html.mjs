@@ -81,6 +81,30 @@ if (inicio === -1) {
   }
 }
 
+// 3. El selector de archivos y el filtro tienen que aceptar los mismos formatos.
+//
+// El bug que motivó este chequeo: el `accept` del input mostraba tres formatos
+// y el filtro de `startImport` aceptaba cinco. El usuario veía un botón que
+// prometía menos de lo que la app soporta, y no había forma de elegir un .ods
+// aunque la app lo lea perfectamente. La app tiene que decir todo lo que acepta.
+const mAccept = html.match(/<input[^>]*id="fileIn"[^>]*accept="([^"]+)"/i);
+const mFiltro = html.match(/filter\(\s*f\s*=>\s*\/\\\.\(([a-z|]+)\)\$\/i\.test/);
+if (!mAccept) {
+  errores.push('no encuentro el accept del selector de archivos');
+} else if (!mFiltro) {
+  errores.push('no encuentro el filtro de extensiones en startImport()');
+} else {
+  const delAccept = new Set(mAccept[1].split(',').map(s => s.trim().replace(/^\./, '').toLowerCase()).filter(Boolean));
+  const delFiltro = new Set(mFiltro[1].split('|').map(s => s.trim().toLowerCase()).filter(Boolean));
+  const soloAccept = [...delAccept].filter(x => !delFiltro.has(x));
+  const soloFiltro = [...delFiltro].filter(x => !delAccept.has(x));
+  if (soloAccept.length || soloFiltro.length) {
+    errores.push(
+      `el selector y el filtro aceptan formatos distintos — solo en el selector: [${soloAccept}] · solo en el filtro: [${soloFiltro}]`
+    );
+  }
+}
+
 if (errores.length) {
   console.error(`\n${errores.length} problema(s):`);
   for (const e of errores) console.error(`  - ${e}`);
