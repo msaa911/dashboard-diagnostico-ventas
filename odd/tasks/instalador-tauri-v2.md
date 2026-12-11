@@ -19,6 +19,11 @@ Entrega: instalador NSIS descargable desde GitHub Releases.
 - **S12** «Ver ejemplo» no borra el dataset guardado: es una vista previa en memoria, y el tablero ofrece «Volver a mis datos» para retomarlo.
 - **S13** El panel de inicio (guía, plantilla, aviso de privacidad) se puede reabrir desde el tablero, y tiene salida.
 
+- **S14** Las fechas de un archivo importado no se corren por zona horaria: un CSV con `2026-11-01` se muestra como 1 de noviembre, no como 31 de octubre.
+- **S15** Un importe con formato local (`1.234,56`) se lee como 1234,56 y no como 1,23456.
+- **S16** Los atributos `style="..."` del HTML se aplican dentro de la app empaquetada: la CSP autoriza `style-src-attr`, que Tauri no reescribe con nonce. El gráfico de Evolución queda contenido en su tarjeta, con el panel de chat abierto y cerrado.
+- **S17** No hay handlers inline `on*="..."` en el HTML: la CSP con nonce/hash los bloquea.
+
 ## Tasks
 
 | ID | Specs | Ruta | Estado | Evidencia |
@@ -29,6 +34,7 @@ Entrega: instalador NSIS descargable desde GitHub Releases.
 | T4 | S10, S11 | — | **pendiente de decisión** | no implementado, ver L3 |
 | T5 | S8, S9 | inline | hecho | workflow con release por tag; README reescrito |
 | T6 | S12, S13 | inline | hecho | `check-html` 2/2 y `check-offline` en verde; instalador regenerado |
+| T7 | S14-S17 | inline | hecho | `check-import` RED (4 fallos) → GREEN; `check-csp` RED → GREEN; verificado en la app instalada |
 
 ## Log
 
@@ -67,3 +73,41 @@ Descartado antes de escribir: `window.confirm` (no es confiable en el webview de
 - Se usa `tauri-plugin-dialog` para el guardado nativo y `keyring` (Windows Credential Manager) para las claves. Ambas son las vías soportadas, sin FFI propio.
 - Los datasets siguen en IndexedDB: moverlos a almacenamiento nativo cifrado es un cambio de producto, no un arreglo. Queda declarado como límite en el README.
 - Se quitan las tipografías remotas de Google Fonts; la familia cae a Segoe UI. Se prioriza que la app funcione sin red sobre la fidelidad tipográfica.
+
+**L5** - «Que le pasa el frontend se rompe, los graficos tienen un comportamiento feo mira esta imagen Captura de pantalla 2026-12-10 200733.png» — Reporte del usuario sobre el grafico de Evolucion desbordandose sobre «Hallazgos» con el chat abierto.
+
+### Bug 1: la CSP anulaba todos los estilos inline
+
+Sintoma medido en la app instalada: `#cardEvo` media 110px en vez de 360, `#evoChart` quedaba en 0px, y el SVG caia a su alto de respaldo (260) derramandose 150px sobre la tarjeta de abajo. Todas las tarjetas `.fit` perdian su altura.
+
+Evidencia que descarto las hipotesis faciles:
+
+- `!important` desde una hoja nueva NO cambiaba el alto; desde `style` inline si. Diferencia reveladora.
+- `getComputedStyle(el).getPropertyValue("--h")` devolvia vacio aunque el atributo `style="--h:440px"` estuviera en el DOM.
+- `el.style.length` era 0 con el atributo lleno, y crear `<div style="--x:77px">` daba `--x` vacio.
+
+Causa raiz: Tauri inyecta un `nonce` en `style-src` al servir la pagina. Por especificacion CSP, cuando hay un `nonce` (o un hash) en la directiva, `'unsafe-inline'` se ignora por completo. El WebView bloqueaba entonces los 22 atributos `style="..."` del HTML. En un navegador se veia bien; empaquetado, no.
+
+Verificado en el codigo fuente de Tauri 2.13 (`tauri-utils-2.11.0/src/html.rs`): `inject_nonce` solo toca `script[src^='http']` y elementos `<style>`, y el nonce se agrega unicamente a `style-src`. `style-src-attr` queda intacto — por eso la solucion es declararlo.
+
+Arreglo: agregar `style-src-attr 'unsafe-inline'` a la CSP. Es la directiva especifica para atributos `style` (MDN), y al no ser reescrita por Tauri conserva el efecto. Se quito tambien el unico handler inline (`onsubmit="return false"` en `#cfgForm`), reemplazado por un listener real: `script-src` con nonce/hash tambien bloquea los `on*`.
+
+Confirmado en vivo tras reinstalar: `--x` de prueba se aplica (77px), `cardEvo` mide 440px cerrado y 360px con el chat abierto, el SVG queda 18px dentro de su tarjeta y no hay ningun desborde en el arbol.
+
+### Bug 2: las fechas del CSV se corrian un dia
+
+El asistente respondio «31/10 al 19/11» para datos que iban del 1 al 20 de noviembre. No era problema del modelo: las fechas ya estaban mal en memoria.
+
+`XLSX.read(..., { raw: false })` convierte un CSV con `2026-11-01` a serial `46326.874444` — con fraccion horaria por la conversion UTC->local. `parse_date_code` devuelve ese serial como **31 de octubre, 20:59**. Todo el tablero quedaba corrido un dia hacia atras.
+
+El mismo `raw: false` tenia un segundo efecto, mas silencioso: reinterpretaba los importes con formato local. `"1.234,56"` se leia como `1.23456`, y los totales salian mal.
+
+Arreglo: `raw: true`. Verificado en matriz completa (CSV, XLSX, XLS, ODS, y celdas de fecha nativas de Excel): las fechas quedan correctas y los tipos numericos nativos de XLSX no cambian. `toNum` ya sabia parsear ambos formatos; el problema era que nunca le llegaba el texto crudo.
+
+Confirmado en vivo con un CSV de prueba: `1 nov 2026 a 20 nov 2026`, y total `3534.56` con un importe `"1.234,56"` incluido.
+
+### Tests de regresion
+
+- `scripts/check-import.mjs`: extrae `toISO`, `toNum` y las opciones reales de `XLSX.read` del propio `index.html`, asi que falla si alguien vuelve a `raw:false`. RED con 4 fallos (incluido `01/11/2026` leido como 10 de enero), GREEN tras el arreglo.
+- `scripts/check-csp.mjs`: exige `style-src-attr 'unsafe-inline'` y cero handlers inline. RED con la CSP vieja, GREEN con la nueva.
+- Ambos integrados en `npm run check` y `npm test`.

@@ -23,7 +23,7 @@ publicó. Lo que sí podés confirmar es que el archivo es exactamente el que se
 publicó: cada release incluye su SHA-256 en las notas, y se compara así.
 
 ```powershell
-Get-FileHash .\Diagnostico_0.1.0_x64-setup.exe -Algorithm SHA256
+Get-FileHash ".\Diagnóstico de Ventas_*_x64-setup.exe" -Algorithm SHA256
 ```
 
 El valor tiene que coincidir con el de la página del release que bajaste. El
@@ -78,10 +78,16 @@ npm test              # chequeos del frontend + pruebas de la lógica nativa
 npm run check         # sólo el frontend, más rápido
 ```
 
-`check` son dos cosas: que nada se cargue desde internet, y que los bloques de
-script del HTML compilen. Lo segundo importa porque la app entera vive en un
+`check` son cinco cosas: que nada se cargue desde internet, que los bloques de
+script del HTML compilen, que el `fetch` reemplazado no intercepte el IPC de
+Tauri, que las fechas y los importes importados no se corran, y que la CSP
+permita los estilos en línea. Lo segundo importa porque la app entera vive en un
 solo archivo de medio megabyte: un error de sintaxis no rompe el build, rompe la
-ventana en blanco en la máquina del usuario.
+ventana en blanco en la máquina del usuario. Lo tercero también: si el puente se
+come su propio transporte, la app abre pero ningún botón nativo responde. Los dos
+últimos cubren bugs que sólo aparecen empaquetados: Tauri inyecta un `nonce` en
+`style-src`, y por especificación eso anula `'unsafe-inline'` — los `style="..."`
+del HTML quedan muertos aunque en un navegador se vean bien.
 
 Y lo que ningún test automático cubre, porque es interfaz: instalar el `.exe` y
 probar a mano, en este orden.
@@ -156,17 +162,22 @@ qué la cambiaría.
   necesita prueba manual de la interfaz.
 - **Los datasets tampoco están cifrados.** Viven en IndexedDB, dentro del mismo
   perfil. Quien tenga acceso a tu sesión de Windows puede leerlos.
-- **El frontend no tiene pruebas de comportamiento.** Los dos chequeos
-  automáticos verifican que nada se cargue de internet y que los bloques de
-  script compilen; nada más. Que cada botón haga lo que promete se prueba a mano
-  con la lista de arriba. La lógica nativa sí tiene pruebas unitarias, porque ahí
-  está lo que puede filtrar datos o romper el arranque.
-- **`script-src` admite estilos y scripts en línea.** El HTML es un solo archivo
-  de 498 KB con el CSS y el JS adentro, heredado de la versión que se abría con
-  doble clic. Separarlo en módulos permitiría sacar `'unsafe-inline'` y tener un
-  build, pero es reescribir el frontend entero con riesgo real de regresión y sin
-  ganancia visible para el usuario. Lo que sí está cerrado es la salida a
-  internet: `connect-src` sólo admite IPC.
+- **El frontend no tiene pruebas de comportamiento.** Los cinco chequeos
+  automáticos verifican que nada se cargue de internet, que los bloques de script
+  compilen, que el puente de red no intercepte el IPC de la app, que las fechas y
+  los importes se lean bien y que la CSP permita los estilos en línea; nada más.
+  Que cada botón haga lo que promete se prueba a mano con la lista de arriba. La
+  lógica nativa sí tiene pruebas unitarias, porque ahí está lo que puede filtrar
+  datos o romper el arranque.
+- **`script-src` y `style-src` admiten contenido en línea.** El HTML es un solo
+  archivo de 498 KB con el CSS y el JS adentro, heredado de la versión que se
+  abría con doble clic. Separarlo en módulos permitiría sacar `'unsafe-inline'` y
+  tener un build, pero es reescribir el frontend entero con riesgo real de
+  regresión y sin ganancia visible para el usuario. `style-src-attr
+  'unsafe-inline'` no es un descuido: sin esa directiva, el `nonce` que Tauri
+  agrega a `style-src` deja sin efecto los 22 atributos `style="..."` del HTML y
+  el tablero se desarma. Lo que sí está cerrado es la salida a internet:
+  `connect-src` sólo admite IPC.
 - **Las descargas fuera de los dos botones conocidos no están resueltas.** Si
   aparece otra función que baje un archivo, tiene que usar
   `window.diagnostico.guardarBytes`, no `a.download`.
@@ -178,8 +189,8 @@ qué la cambiaría.
 Subir un tag dispara el workflow y publica el instalador como release:
 
 ```powershell
-git tag v0.1.0
-git push origin v0.1.0
+git tag v0.1.1
+git push origin v0.1.1
 ```
 
 El workflow también corre en cada push a `main`, pero ahí sólo deja el
