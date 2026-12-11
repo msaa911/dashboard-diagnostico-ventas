@@ -16,7 +16,7 @@ Esta política describe qué hace la aplicación de escritorio **Diagnóstico de
 
 Miguel Saa, desarrollador individual.
 
-Contacto: [linkedin.com/in/miguelsaa](https://www.linkedin.com/in/miguelsaa/) o un issue en [github.com/msaa911/dashboard-diagnostico-ventas/issues](https://github.com/msaa911/dashboard-diagnostico-ventas/issues).
+Contacto: **admin@miguelsaa.com**.
 
 El desarrollador no opera servidores que reciban los datos de la aplicación. Los datos que el usuario carga quedan en su equipo; respecto de ellos, quien decide qué cargar y con qué finalidad es el propio usuario.
 
@@ -146,7 +146,7 @@ Esta política puede actualizarse si cambian las funciones de la aplicación o s
 
 ## 11. Contacto
 
-Para consultas sobre esta política: [linkedin.com/in/miguelsaa](https://www.linkedin.com/in/miguelsaa/) o un issue en [github.com/msaa911/dashboard-diagnostico-ventas/issues](https://github.com/msaa911/dashboard-diagnostico-ventas/issues).
+Para consultas sobre esta política: **admin@miguelsaa.com**.
 
 ## 12. Alcance
 

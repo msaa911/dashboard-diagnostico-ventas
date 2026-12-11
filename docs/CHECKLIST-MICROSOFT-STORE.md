@@ -89,15 +89,15 @@ Dato importante: la identidad del paquete va a cambiar respecto de la prueba, pe
 ## 4. Política de privacidad
 
 - [x] Commiteada y pusheada a `main` (commits `6cf91e8` y `0ed7a3a`); la URL está viva y verificada.
-- [ ] URL pública:
+- [x] URL pública (verificada con HTTPS, versión 0.1.4 y contacto `admin@miguelsaa.com`):
 
   ```text
-  https://github.com/msaa911/dashboard-diagnostico-ventas/blob/main/docs/PRIVACY.md
+  https://miguelsaa-privacidad.surge.sh
   ```
 
 - [ ] Pegarla en Partner Center → **Privacy policy URL**.
 - [ ] Es obligatoria: la política 10.5.1 dice que las apps Desktop Bridge/Win32 siempre deben tener política de privacidad.
-- [ ] Si el repositorio se vuelve privado, la URL deja de servir. Alternativa: publicarla con GitHub Pages.
+- [x] La URL vive en surge.sh, no en GitHub: la visibilidad del repositorio no la afecta.
 - [ ] Mantenerla actualizada cuando cambien las funciones o las prácticas de datos (10.5.1).
 
 ## 5. Notas para certificación (copiar y pegar en inglés)
