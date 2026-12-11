@@ -461,7 +461,7 @@ body.chat-open .fit{height:var(--hs)}
 </aside>
 
 <dialog id="cfg">
-  <form id="cfgForm" onsubmit="return false">
+  <form id="cfgForm">
     <div class="dlg-h"><div style="flex:1"><h2>Configurar IA</h2><p>Opcional. El tablero funciona sin IA; esto es para hacerle preguntas a tus datos con tu propia clave.</p></div>
       <button type="button" class="icon-btn" id="cfgClose" title="Cerrar"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M18 6 6 18M6 6l12 12"/></svg></button></div>
     <div class="dlg-b">
@@ -1078,7 +1078,10 @@ function toNum(v) {
 async function readFiles(files) {
   const sheets = [];
   for (const file of files) {
-    const wb = XLSX.read(await file.arrayBuffer(), { cellDates: false, raw: false, codepage: 65001 });
+    // raw: true deja las fechas de CSV como texto ("2026-11-01") en lugar de convertirlas
+    // a serial con fracción horaria, que desplazaba un día por la zona horaria, y evita que
+    // los importes con formato local ("1.234,56") se reinterpreten como 1.23456.
+    const wb = XLSX.read(await file.arrayBuffer(), { cellDates: false, raw: true, codepage: 65001 });
     for (const sn of wb.SheetNames) {
       const aoa = XLSX.utils.sheet_to_json(wb.Sheets[sn], { header: 1, raw: true, defval: null, blankrows: false });
       if (aoa.length > 1) sheets.push({ file: file.name, sheet: sn, aoa });
@@ -1824,6 +1827,7 @@ async function init() {
   $("#chatCfg").addEventListener("click", openCfg);
   $("#btnCfg").addEventListener("click", openCfg);
   $("#cfgClose").addEventListener("click", closeCfg);
+  $("#cfgForm").addEventListener("submit", e => e.preventDefault());
   closeOnBackdrop($("#cfg"), closeCfg);
   $("#btnLoad").addEventListener("click", pickFiles);
   $("#fileIn").addEventListener("change", e => { const f = [...e.target.files]; e.target.value = ""; if (f.length) startImport(f); });
