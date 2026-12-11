@@ -151,3 +151,7 @@ Para consultas sobre esta política: [linkedin.com/in/miguelsaa](https://www.lin
 ## 12. Alcance
 
 Esta política cubre la aplicación de escritorio para Windows y no cubre los sitios web ni los servicios de los proveedores de IA que el usuario decida configurar.
+
+## 13. Legislación aplicable
+
+Esta política se rige por las leyes de la República Argentina, incluida la Ley 25.326 de Protección de los Datos Personales. Nada de lo dispuesto en esta política limita los derechos que te correspondan como titular de datos personales o como consumidor según la legislación de tu lugar de residencia.
