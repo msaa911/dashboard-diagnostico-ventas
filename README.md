@@ -186,9 +186,11 @@ qué la cambiaría.
 - **La IA es opcional, y la clave la pone y la paga el usuario.** El tablero,
   los filtros, el análisis y la importación de Excel funcionan completos sin
   configurar nada y sin internet. El chat necesita una clave de API de un
-  proveedor (OpenAI, Anthropic, Google, o un modelo local con Ollama o LM
-  Studio). Si usás un proveedor en la nube, el consumo se factura en tu cuenta:
-  la app no incluye ni revende llamadas.
+  proveedor: el selector trae **OpenAI, Claude, Gemini, OpenRouter, DeepSeek,
+  NVIDIA, Ollama** y **Otro** (cualquier servicio compatible con la API de
+  OpenAI, como LM Studio en `http://localhost:1234/v1`). Si usás un proveedor
+  en la nube, el consumo se factura en tu cuenta: la app no incluye ni revende
+  llamadas.
 - **Sólo Windows x64.** El instalador es NSIS para Windows. Tauri compila para
   macOS y Linux, pero esas plataformas no están probadas ni empaquetadas. Lo
   cambiaría el primer usuario que las pida.
