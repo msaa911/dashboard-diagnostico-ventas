@@ -1,7 +1,6 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
   "productName": "Diagnóstico de Ventas",
-  "version": "0.1.1",
   "identifier": "com.miguelsaa.diagnostico",
   "build": {
     "frontendDist": "../src"

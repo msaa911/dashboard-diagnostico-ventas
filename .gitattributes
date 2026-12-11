@@ -8,6 +8,9 @@
 *.icns binary
 *.zip binary
 *.exe binary
+# El lector de Excel se versiona con su SHA-256 fijado en check-offline.mjs:
+# cualquier conversión de finales de línea rompería el hash en CI.
+src/vendor/xlsx.full.min.js binary
 
 # Lockfiles de npm no se tocan.
 package-lock.json text eol=lf

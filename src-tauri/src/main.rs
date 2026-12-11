@@ -42,6 +42,26 @@ const MAX_RESPUESTA: usize = 32 * 1024 * 1024;
 /// Encabezados que pone el cliente: si la página los manda, se descartan.
 const CABECERAS_IGNORADAS: &[&str] = &["host", "content-length", "connection", "accept-encoding"];
 
+/// Dominios que la app puede mandar al navegador del sistema. La página no
+/// elige el destino: sólo propone una URL y esto decide si se abre.
+///
+/// La lista cubre exactamente los enlaces que la interfaz muestra (obtener una
+/// clave, ver modelos, el contacto del autor). Cualquier otro destino lo abriría
+/// el navegador sin las restricciones de la app, que es justo el canal que no
+/// queremos dejar abierto: ahí puede viajar lo que sea en la query string.
+const DOMINIOS_ENLACE: &[&str] = &[
+    "openai.com",
+    "anthropic.com",
+    "claude.com",
+    "google.com",
+    "google.dev",
+    "openrouter.ai",
+    "deepseek.com",
+    "nvidia.com",
+    "ollama.com",
+    "linkedin.com",
+];
+
 #[derive(Deserialize)]
 struct Peticion {
     method: String,
@@ -154,6 +174,43 @@ fn excede_tope(actual: usize, nuevo: usize) -> bool {
     actual.saturating_add(nuevo) > MAX_RESPUESTA
 }
 
+/// Decide si un resultado del diálogo nativo equivale a «la persona aceptó».
+///
+/// Es fail-closed a propósito: sólo la etiqueta literal del botón de permiso
+/// cuenta. Cerrar con la X, apretar Cancelar, un `Ok` inesperado o cualquier
+/// variante del sistema dejan el destino sin habilitar. Un check que devuelve
+/// true de más es peor que no tener check.
+fn confirmacion_acepta(
+    resultado: &tauri_plugin_dialog::MessageDialogResult,
+    etiqueta_aceptar: &str,
+) -> bool {
+    matches!(
+        resultado,
+        tauri_plugin_dialog::MessageDialogResult::Custom(etiqueta) if etiqueta == etiqueta_aceptar
+    )
+}
+
+/// Decide si una URL puede abrirse en el navegador del sistema.
+///
+/// Sólo http/https, y sólo hacia un dominio de la lista. La comparación final
+/// exige que el host sea igual al dominio o termine en «.dominio», para que
+/// `evil-openai.com` o `openai.com.evil.com` no pasen como si fueran OpenAI.
+fn enlace_permitido(url: &str) -> bool {
+    let Ok(destino) = reqwest::Url::parse(url) else {
+        return false;
+    };
+    if !matches!(destino.scheme(), "https" | "http") {
+        return false;
+    }
+    let Some(host) = destino.host_str() else {
+        return false;
+    };
+    let host = host.trim_end_matches('.').to_ascii_lowercase();
+    DOMINIOS_ENLACE.iter().any(|dominio| {
+        host == *dominio || host.ends_with(&format!(".{dominio}"))
+    })
+}
+
 // ------------------------------------------------------------- destinos extra
 
 fn archivo_destinos(app: &tauri::AppHandle) -> Result<std::path::PathBuf, String> {
@@ -207,8 +264,12 @@ fn destinos_permitidos(app: tauri::AppHandle) -> Vec<String> {
 }
 
 /// Habilita un destino propio (por ejemplo la URL base de "Otro").
+///
+/// El alta la confirma una persona en un diálogo nativo, no la página: un
+/// host nuevo amplía de forma permanente los destinos a los que la app manda
+/// datos, así que no puede quedar al alcance de un script.
 #[tauri::command]
-fn permitir_destino(app: tauri::AppHandle, host: String) -> Result<Vec<String>, String> {
+async fn permitir_destino(app: tauri::AppHandle, host: String) -> Result<Vec<String>, String> {
     let Some(host) = normalizar_host(&host) else {
         return Err(format!(
             "«{}» no parece una dirección válida. Ejemplo: api.miproveedor.com",
@@ -240,6 +301,43 @@ fn permitir_destino(app: tauri::AppHandle, host: String) -> Result<Vec<String>, 
                 "Ya hay {MAX_DESTINOS_EXTRA} destinos propios. Quitá alguno antes de agregar otro."
             ));
         }
+
+        // El diálogo es bloqueante y no puede correr en el hilo principal.
+        //
+        // Se compara la etiqueta del botón en vez de usar `blocking_show()`, que
+        // devuelve un bool: acá sólo un «Permitir» literal habilita el destino.
+        // Cualquier otro desenlace (Cancelar, cerrar con la X, un resultado
+        // inesperado del sistema) deja la lista como estaba.
+        const ACEPTAR: &str = "Permitir";
+        let ventana = app.clone();
+        let mensaje = format!(
+            "¿Permitir que la app se conecte con «{host}»?\n\n\
+             Sólo aceptá si es el proveedor que configuraste vos. \
+             A partir de acá, la app puede mandarle tus preguntas y los totales de tu tablero."
+        );
+        let resultado = tauri::async_runtime::spawn_blocking(move || {
+            use tauri_plugin_dialog::MessageDialogButtons;
+            ventana
+                .dialog()
+                .message(mensaje)
+                .title("Habilitar un proveedor")
+                .buttons(MessageDialogButtons::OkCancelCustom(
+                    ACEPTAR.to_string(),
+                    "Cancelar".to_string(),
+                ))
+                .blocking_show_with_result()
+        })
+        .await
+        .map_err(|e| format!("No se pudo abrir el aviso de confirmación: {e}"))?;
+
+        let aceptado = confirmacion_acepta(&resultado, ACEPTAR);
+
+        if !aceptado {
+            return Err(format!(
+                "No se habilitó «{host}». La app no va a conectarse con ese destino."
+            ));
+        }
+
         extra.push(host);
         let ruta = archivo_destinos(&app)?;
         let texto = serde_json::to_string_pretty(&extra)
@@ -413,10 +511,12 @@ async fn guardar_archivo(
 /// Abre un enlace externo en el navegador del sistema. El webview no navega.
 #[tauri::command]
 fn abrir_enlace(app: tauri::AppHandle, url: String) -> Result<(), String> {
-    let destino = reqwest::Url::parse(&url).map_err(|_| "El enlace no es válido.".to_string())?;
-    if !matches!(destino.scheme(), "https" | "http") {
-        return Err("Sólo se abren enlaces http o https.".to_string());
+    if !enlace_permitido(&url) {
+        // No se nombra el host recibido: puede venir de un script y no tiene
+        // por qué aparecer en un mensaje que se muestra en pantalla.
+        return Err("Ese enlace no está permitido.".to_string());
     }
+    let destino = reqwest::Url::parse(&url).map_err(|_| "El enlace no es válido.".to_string())?;
     app.opener()
         .open_url(destino.as_str(), None::<&str>)
         .map_err(|e| format!("No se pudo abrir el navegador: {e}"))
@@ -505,5 +605,87 @@ mod pruebas {
         assert!(!excede_tope(0, MAX_RESPUESTA));
         assert!(excede_tope(1, MAX_RESPUESTA));
         assert!(!excede_tope(MAX_RESPUESTA - 1, 1));
+    }
+
+    #[test]
+    fn los_enlaces_externos_solo_van_a_sitios_conocidos() {
+        // Los que la propia interfaz muestra.
+        for url in [
+            "https://platform.openai.com/api-keys",
+            "https://console.anthropic.com/settings/keys",
+            "https://docs.claude.com/en/docs/about-claude/models/overview",
+            "https://aistudio.google.com/apikey",
+            "https://ai.google.dev/gemini-api/docs/models",
+            "https://openrouter.ai/keys",
+            "https://platform.deepseek.com/api_keys",
+            "https://api-docs.deepseek.com/quick_start/pricing",
+            "https://build.nvidia.com/settings/api-keys",
+            "https://ollama.com/library",
+            "https://www.linkedin.com/in/miguelsaa/",
+        ] {
+            assert!(enlace_permitido(url), "{url} debería poder abrirse");
+        }
+
+        // Cualquier otro destino lo abre el navegador del sistema, que no tiene
+        // las restricciones de la app: ahí se puede mandar lo que sea.
+        for url in [
+            "https://collect.attacker.example/?d=datos",
+            "https://evil.com",
+            "https://openai.com.evil.com/",
+            "https://notopenai.com/",
+            "https://platform.openai.com.evil.example",
+        ] {
+            assert!(!enlace_permitido(url), "{url} NO debería poder abrirse");
+        }
+    }
+
+    #[test]
+    fn un_subdominio_no_alcanza_para_colarse_por_sufijo() {
+        // El truco clásico: terminar el host con el dominio permitido.
+        assert!(!enlace_permitido("https://evil-openai.com"));
+        assert!(!enlace_permitido("https://myopenai.com"));
+        // Pero un subdominio real del dominio permitido sí.
+        assert!(enlace_permitido("https://help.openai.com"));
+    }
+
+    #[test]
+    fn los_esquemas_que_no_son_web_no_se_abren() {
+        for url in [
+            "file:///C:/Windows/System32/calc.exe",
+            "javascript:alert(1)",
+            "ms-settings:privacy",
+            "smb://servidor/recurso",
+        ] {
+            assert!(!enlace_permitido(url), "{url} no debería abrirse");
+        }
+    }
+
+    #[test]
+    fn habilitar_un_destino_exige_la_confirmacion_literal() {
+        use tauri_plugin_dialog::MessageDialogResult;
+
+        // El único caso que habilita.
+        assert!(confirmacion_acepta(
+            &MessageDialogResult::Custom("Permitir".to_string()),
+            "Permitir"
+        ));
+
+        // Todo lo demás deja la lista como estaba: cancelar, cerrar con la X,
+        // que el sistema devuelva un botón estándar o una etiqueta parecida.
+        for resultado in [
+            MessageDialogResult::Cancel,
+            MessageDialogResult::Ok,
+            MessageDialogResult::Yes,
+            MessageDialogResult::No,
+            MessageDialogResult::Custom("Cancelar".to_string()),
+            MessageDialogResult::Custom("permitir".to_string()),
+            MessageDialogResult::Custom("Permitir ".to_string()),
+            MessageDialogResult::Custom(String::new()),
+        ] {
+            assert!(
+                !confirmacion_acepta(&resultado, "Permitir"),
+                "{resultado:?} no debería habilitar el destino"
+            );
+        }
     }
 }

@@ -9,6 +9,7 @@
 // Uso: node scripts/check-offline.mjs
 
 import { readFileSync, existsSync, statSync } from 'node:fs';
+import { createHash } from 'node:crypto';
 import { resolve, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -42,10 +43,44 @@ for (const { nombre, re } of cargasRemotas) {
   }
 }
 
-// Los enlaces de navegación no rompen el modo offline, pero el webview los
-// bloquea por defecto: se avisan para que se abran con el navegador del sistema.
+// Los enlaces de navegación no rompen el modo offline, pero el webview no los
+// abre por su cuenta: la página los manda al navegador del sistema con
+// `diagnostico.abrirEnlace`, que valida el destino contra una lista fija.
+// Si ese puente no está, el enlace queda muerto y hay que avisarlo.
+//
+// Y si el dominio no está en esa lista, el enlace también queda muerto, en
+// silencio y sólo en producción. Acá se compara contra los dominios del lado
+// nativo para que el error aparezca en la comprobación y no frente al usuario.
+const interceptor = /abrirEnlace\s*\(/.test(html);
+const mainRs = leer('src-tauri/src/main.rs');
+const bloqueDominios = mainRs.match(/const DOMINIOS_ENLACE[^=]*=\s*&\[([\s\S]*?)\];/);
+const dominiosEnlace = bloqueDominios
+  ? [...bloqueDominios[1].matchAll(/"([^"]+)"/g)].map(m => m[1].toLowerCase())
+  : [];
+
 for (const m of html.matchAll(/<a\b[^>]*href\s*=\s*["'](https?:\/\/[^"']+)["']/gi)) {
-  avisos.push(`enlace externo bloqueado por el webview: ${m[1]}`);
+  const url = m[1];
+  if (!interceptor) {
+    avisos.push(`enlace externo sin interceptor, queda muerto en la app: ${url}`);
+    continue;
+  }
+  if (!dominiosEnlace.length) {
+    errores.push('no se pudo leer DOMINIOS_ENLACE de src-tauri/src/main.rs');
+    break;
+  }
+  let host;
+  try {
+    host = new URL(url).hostname.toLowerCase();
+  } catch {
+    errores.push(`enlace con URL inválida: ${url}`);
+    continue;
+  }
+  const permitido = dominiosEnlace.some(d => host === d || host.endsWith(`.${d}`));
+  if (!permitido) {
+    errores.push(
+      `el enlace ${url} no está en DOMINIOS_ENLACE: en la app no se abriría`
+    );
+  }
 }
 
 // --- 2. Dependencias vendorizadas -----------------------------------------
@@ -57,6 +92,32 @@ for (const rel of ['src/native-http.js', 'src/vendor/xlsx.full.min.js']) {
   }
   const bytes = statSync(abs).size;
   if (bytes < 1024) errores.push(`${rel} parece vacío (${bytes} bytes)`);
+}
+
+// El lector de Excel no sale de npm: SheetJS Community Edition se publica sólo
+// en cdn.sheetjs.com. Como el archivo se versiona acá, se fija su SHA-256 para
+// que ningún cambio pase inadvertido y para dejar registrada la versión exacta
+// que se está distribuyendo. Para actualizar: bajar la versión nueva, reemplazar
+// el archivo y correr `Get-FileHash .\src\vendor\xlsx.full.min.js -Algorithm SHA256`.
+// La 0.20.3 está fuera del rango afectado por CVE-2023-30533 (< 0.19.3) y
+// CVE-2024-22363 (< 0.20.2).
+const HUELLAS_FIJADAS = {
+  'src/vendor/xlsx.full.min.js':
+    'cc015130aa8521e7f088f88898eba949ccdcbfb38df0bd129b44b7273c3a6f41',
+};
+
+for (const [rel, esperado] of Object.entries(HUELLAS_FIJADAS)) {
+  const abs = resolve(raiz, rel);
+  if (!existsSync(abs)) continue; // ya se reportó arriba
+  const real = createHash('sha256').update(readFileSync(abs)).digest('hex');
+  if (real !== esperado) {
+    errores.push(
+      `${rel} no coincide con el hash fijado.\n` +
+        `    esperado: ${esperado}\n` +
+        `    actual:   ${real}\n` +
+        '    Si actualizaste la dependencia a propósito, fijá el hash nuevo en check-offline.mjs.'
+    );
+  }
 }
 
 // --- 3. La CSP no puede autorizar hosts remotos ---------------------------

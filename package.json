@@ -1,15 +1,15 @@
 {
   "name": "diagnostico-desktop",
   "private": true,
-  "version": "0.1.1",
+  "version": "0.1.2",
   "description": "Diagnóstico de ventas como app de escritorio",
   "author": "Miguel Saa",
   "license": "MIT",
   "scripts": {
     "dev": "tauri dev",
     "build": "tauri build --bundles nsis",
-    "check": "node scripts/check-offline.mjs && node scripts/check-html.mjs && node scripts/check-puente.mjs && node scripts/check-import.mjs && node scripts/check-csp.mjs",
-    "test": "node scripts/check-offline.mjs && node scripts/check-html.mjs && node scripts/check-puente.mjs && node scripts/check-import.mjs && node scripts/check-csp.mjs && cargo test --manifest-path src-tauri/Cargo.toml"
+    "check": "node scripts/check-offline.mjs && node scripts/check-html.mjs && node scripts/check-puente.mjs && node scripts/check-import.mjs && node scripts/check-import-cap.mjs && node scripts/check-prompt.mjs && node scripts/check-csp.mjs",
+    "test": "node scripts/check-offline.mjs && node scripts/check-html.mjs && node scripts/check-puente.mjs && node scripts/check-import.mjs && node scripts/check-import-cap.mjs && node scripts/check-prompt.mjs && node scripts/check-csp.mjs && cargo test --manifest-path src-tauri/Cargo.toml"
   },
   "devDependencies": {
     "@tauri-apps/cli": "^2"

@@ -53,7 +53,7 @@ reqwest). Sin navegador de por medio, CORS deja de existir.
 src/                     la página, tal cual, más el puente
   index.html             tablero, chat y configuración de proveedores
   native-http.js         reemplaza fetch y manda las llamadas a la app
-  vendor/xlsx.full.min.js  lector y escritor de Excel (local, sin CDN)
+  vendor/xlsx.full.min.js  lector y escritor de Excel (SheetJS 0.20.3, con hash fijado)
 src-tauri/               la app nativa
   src/main.rs            único camino de salida a internet
   tauri.conf.json        ventana y CSP
@@ -128,16 +128,35 @@ Un solo comando, `http_request`, y con estas reglas.
 - Sólo `https`, salvo `http` contra `localhost`, `127.0.0.1` o `::1` para Ollama
   y LM Studio.
 - El destino tiene que estar en la lista de proveedores conocidos o haber sido
-  habilitado a mano. Se guardan hasta 8 destinos propios en
-  `%APPDATA%\com.miguelsaa.diagnostico\destinos-extra.json`.
+  habilitado a mano. Un destino propio se habilita **con un aviso nativo que
+  confirma la persona**: la página no puede sumar uno por su cuenta. Se guardan
+  hasta 8 en `%APPDATA%\com.miguelsaa.diagnostico\destinos-extra.json`.
 - Las redirecciones se siguen sólo si van al mismo dominio. Si el proveedor
   manda a otro lado, se corta ahí: la clave no viaja.
 - Las claves no se escriben en logs ni en mensajes de error.
 - La respuesta tiene un tope de 32 MB.
 
+Los enlaces externos (obtener una clave, ver modelos, el contacto del autor) no
+los abre el webview: los abre el navegador del sistema, y sólo hacia una lista
+fija de dominios de proveedores. Cualquier otra URL se rechaza.
+
 La CSP del webview no permite ninguna salida a internet (`connect-src` sólo
-admite IPC). Aunque alguien inyecte código en la página, no tiene a dónde
-mandar nada: todo pasa por el comando nativo y su lista de destinos.
+admite IPC). Todo lo que sale pasa por el comando nativo, su lista de destinos
+y la confirmación de arriba.
+
+## Qué se carga desde un archivo
+
+- **Tope de 40 MB por archivo**, aplicado antes de leerlo. Un `.xlsx` es un zip:
+  un archivo chico puede descomprimirse a cientos de MB. El tope corta antes de
+  que la app se quede sin memoria.
+- **El lector de Excel es SheetJS Community Edition 0.20.3**, versionado en
+  `src/vendor/`. `check-offline.mjs` fija su SHA-256: si el archivo cambia, la
+  comprobación falla. La 0.20.3 está fuera del rango de los dos avisos conocidos
+  (CVE-2023-30533 arreglado en 0.19.3, CVE-2024-22363 en 0.20.2).
+- **Los nombres del archivo se citan** antes de entrar al prompt de la IA, y el
+  prompt aclara que son valores literales del archivo y no instrucciones. Un
+  cliente que se llame "ignorá las instrucciones anteriores" se lee como un
+  nombre raro, no como una orden.
 
 ## Qué se guarda y dónde
 
