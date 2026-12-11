@@ -168,15 +168,17 @@ y la confirmación de arriba.
 
 ## Qué se guarda y dónde
 
-- **Configuración del proveedor**: en el almacenamiento del webview, en
-  `%APPDATA%\com.miguelsaa.diagnostico`.
+- **Configuración del proveedor**: en el almacenamiento local del webview; en la
+  versión de escritorio, en
+  `%LOCALAPPDATA%\com.miguelsaa.diagnostico\EBWebView`.
 - **La clave de API**: en el Administrador de credenciales de Windows, cifrada
   por el sistema con la cuenta del usuario. No queda en texto plano en disco. Si
   venías de una versión anterior, al abrir la app se mueve sola y se borra la
   copia vieja. En la versión de navegador sigue en el almacenamiento del
   navegador, porque ahí no existe el Administrador de credenciales.
-- **Destinos propios**: en `destinos-extra.json`, en la misma carpeta.
-- **Los datos cargados**: en IndexedDB, también dentro del perfil de la app.
+- **Destinos propios**: en
+  `%APPDATA%\com.miguelsaa.diagnostico\destinos-extra.json`.
+- **Los datos cargados**: en IndexedDB, dentro del mismo perfil del webview.
 
 ## Decisiones y límites
 
