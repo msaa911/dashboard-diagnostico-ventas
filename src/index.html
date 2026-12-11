@@ -509,6 +509,7 @@ body.chat-open .fit{height:var(--hs)}
       </div>
       <div class="ws-links">
         <button class="link" id="wsTemplate">Descargar plantilla</button>
+        <button class="link" id="wsGuide" hidden>Ver guía de uso</button>
         <button class="link" id="wsDemo">Ver con datos de ejemplo</button>
         <button class="link" id="wsBack" hidden>Volver al tablero</button>
       </div>
@@ -1889,6 +1890,13 @@ async function init() {
   $("#fileIn").addEventListener("change", e => { const f = [...e.target.files]; e.target.value = ""; if (f.length) startImport(f); });
   $("#wsPick").addEventListener("click", pickFiles);
   $("#wsTemplate").addEventListener("click", downloadTemplate);
+  // La guía viaja dentro del instalador, así que sólo existe dentro de la app.
+  // En el navegador no hay PDF empaquetado y el enlace no se muestra.
+  if (window.diagnostico && typeof window.diagnostico.abrirGuia === "function") {
+    const g = $("#wsGuide");
+    g.hidden = false;
+    g.addEventListener("click", () => { window.diagnostico.abrirGuia().catch(() => toast("No se pudo abrir la guía. Buscala junto al programa instalado.")); });
+  }
   $("#wsDemo").addEventListener("click", () => { loadEmbedded(); resetState(); $("#welcome").hidden = true; renderAll(); });
   $("#wsBack").addEventListener("click", () => { $("#welcome").hidden = true; });
   $("#mapOk").addEventListener("click", confirmImport);

@@ -231,5 +231,9 @@
     leerClave: function () {
       return invocar('leer_clave', {});
     },
+    // Abre la guía de uso, que viaja dentro del instalador.
+    abrirGuia: function () {
+      return invocar('abrir_guia', {});
+    },
   };
 })();

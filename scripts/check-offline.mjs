@@ -147,6 +147,33 @@ if (conf) {
   }
 }
 
+// --- 4. Los recursos que la app promete abrir tienen que existir -----------
+// La guía de uso viaja dentro del instalador y el enlace "Ver guía de uso" la
+// abre. Si alguien renombra el PDF (el archivo lleva un sufijo de versión), la
+// ruta de tauri.conf.json queda apuntando al vacío y el enlace falla en la
+// máquina del usuario. Acá se avisa antes de compilar.
+const confTauri = leer('src-tauri/tauri.conf.json');
+if (confTauri) {
+  let recursos = [];
+  try {
+    recursos = JSON.parse(confTauri)?.bundle?.resources ?? [];
+  } catch (e) {
+    errores.push(`tauri.conf.json no es JSON válido: ${e.message}`);
+  }
+  const pares = Array.isArray(recursos)
+    ? recursos.map((r) => [r, r])
+    : Object.entries(recursos || {});
+  for (const [origen] of pares) {
+    // Las rutas son relativas a src-tauri/, donde vive tauri.conf.json.
+    const abs = resolve(raiz, 'src-tauri', origen);
+    if (!existsSync(abs)) {
+      errores.push(
+        `el recurso "${origen}" de tauri.conf.json no existe: el enlace que lo abre va a fallar`
+      );
+    }
+  }
+}
+
 // --- Resultado -------------------------------------------------------------
 for (const a of avisos) console.warn(`aviso: ${a}`);
 
@@ -156,4 +183,4 @@ if (errores.length) {
   process.exit(1);
 }
 
-console.log('offline OK: sin recursos remotos y con CSP cerrada');
+console.log('offline OK: sin recursos remotos, con CSP cerrada y los recursos presentes');

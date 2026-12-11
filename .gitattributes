@@ -8,6 +8,9 @@
 *.icns binary
 *.zip binary
 *.exe binary
+# La guía viaja como recurso del instalador: si git la trata como texto,
+# convierte finales de línea adentro del PDF y lo corrompe.
+*.pdf binary
 # El lector de Excel se versiona con su SHA-256 fijado en check-offline.mjs:
 # cualquier conversión de finales de línea rompería el hash en CI.
 src/vendor/xlsx.full.min.js binary

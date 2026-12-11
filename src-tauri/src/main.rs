@@ -636,6 +636,24 @@ fn leer_clave() -> Result<Option<String>, String> {
     }
 }
 
+/// Nombre con el que la guía viaja dentro del instalador, como recurso.
+const NOMBRE_GUIA: &str = "guia-de-uso.pdf";
+
+/// Abre la guía de uso con el visor de PDF del sistema.
+///
+/// La guía va empaquetada con la app, no se baja de internet: funciona sin
+/// conexión, igual que el resto. El visor lo elige Windows.
+#[tauri::command]
+fn abrir_guia(app: tauri::AppHandle) -> Result<(), String> {
+    let ruta = app
+        .path()
+        .resolve(NOMBRE_GUIA, tauri::path::BaseDirectory::Resource)
+        .map_err(|e| format!("No se pudo ubicar la guía: {e}"))?;
+    app.opener()
+        .open_path(ruta.to_string_lossy().to_string(), None::<&str>)
+        .map_err(|e| format!("No se pudo abrir la guía: {e}"))
+}
+
 fn main() {
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
@@ -647,7 +665,8 @@ fn main() {
             guardar_archivo,
             abrir_enlace,
             guardar_clave,
-            leer_clave
+            leer_clave,
+            abrir_guia
         ])
         .run(tauri::generate_context!())
         .expect("no se pudo iniciar Diagnóstico");

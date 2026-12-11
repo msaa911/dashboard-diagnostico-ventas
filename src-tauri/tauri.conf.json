@@ -33,6 +33,9 @@
     "icon": [
       "icons/icon.ico"
     ],
+    "resources": {
+      "../docs/Guia-de-uso-Diagnostico-v2-50630577.pdf": "guia-de-uso.pdf"
+    },
     "windows": {
       "nsis": {
         "installMode": "currentUser",

@@ -59,7 +59,8 @@ src-tauri/               la app nativa
   tauri.conf.json        ventana y CSP
   capabilities/          permisos del núcleo
 scripts/                 verificación y generación de iconos
-docs/                    material original: HTML suelto y zip de partida
+docs/                    material original: HTML suelto, zip de partida y la
+                         guía de uso, que además viaja dentro del instalador
 ```
 
 ## Compilar
@@ -115,7 +116,8 @@ probar a mano, en este orden.
 4. Tocar **Ver ejemplo** y después **Volver a mis datos**. El tablero tiene que
    volver a las ventas cargadas sin pedir el archivo otra vez.
 5. Entrar a **Inicio** y salir con **Volver al tablero**. Ahí vuelven a estar la
-   plantilla y la guía.
+   plantilla y la guía. Tocar **Ver guía de uso** y confirmar que el PDF se abre
+   con el visor de Windows. Si esa ruta se rompe, `check-offline.mjs` falla.
 6. Preguntarle algo al chat y confirmar que el modelo usa la herramienta de
    datos.
 7. Desconectar el wifi y repetir 1, 2 y 3. Todo menos la llamada al modelo tiene
