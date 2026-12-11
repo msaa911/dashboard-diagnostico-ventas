@@ -1,6 +1,6 @@
 # Checklist de envío a Microsoft Store
 
-**Estado:** 11 de diciembre de 2026. MSIX de prueba validado; falta cuenta, identidad definitiva, ficha y envío.
+**Estado:** 11 de diciembre de 2026. Cuenta creada, producto en borrador, identidad definitiva asignada y MSIX 0.1.4 generado; falta probarlo en una máquina limpia, completar la ficha y enviarlo.
 **Costo objetivo:** USD 0.
 **Regla:** la 0.1.3 publicada no se toca. Todo se prueba sobre copia.
 
@@ -18,6 +18,9 @@
 - [x] Guía PDF: byte-idéntica dentro del paquete y `ShellExecuteW` bajo identidad devolvió éxito.
 - [x] Microsoft Store re-firma los MSIX sin costo; no hace falta certificado de CA para el envío.
 - [x] Política de privacidad redactada y publicada en `docs/PRIVACY.md` (commit `0ed7a3a`); URL pública verificada.
+- [x] Set de íconos de marca incorporado: `src-tauri/icons/` (Tauri), `packaging/msix/Assets/` (MSIX) y `packaging/store/icon-300x300.png` (ficha).
+- [x] MSIX 0.1.4 definitivo: 5.421.967 B, SHA-256 `505940B634D20B03C19D7D68756C4DC3C981972DCB0B0A6DE576CA0128041720`, `Identity Name` `MiguelSaa.DiagnsticodeVentas`, `Publisher` `CN=A77F4559-FD42-4918-BFDE-BD7C3F3E624A`, `Version` `0.1.4.0`, **sin firma**. `MakeAppx unpack` lo extrae sin errores.
+- [x] Copia de prueba firmada con certificado de desarrollo (`devcert-0.1.4`) para instalar en la máquina limpia; **no se sube** al Store.
 
 ## 1. Cuenta de desarrollador (una vez, la hacés vos)
 
@@ -48,16 +51,24 @@ Notas:
 
 ## 3. Identidad definitiva del paquete
 
-- [ ] En Partner Center: **Product management → View app identity details**.
+- [ ] En Partner Center, **con el producto ya creado**: **Product management → Product identity** (la página se titula *View app identity details*).
 - [ ] Copiar **exacto** (sensible a mayúsculas, espacios y puntuación): `Identity Name`, `Publisher` (`CN=...`) y `Publisher display name`.
-- [ ] Editar el `Package.appxmanifest` del layout final con esos valores. El manifiesto de prueba tiene `com.miguelsaa.diagnostico` y `CN=Miguel Saa`: son valores de desarrollo, no del Store.
-- [ ] Mantener `Version` en `0.1.3.0` (la cuarta sección debe ser 0).
+  - Los valores de ejemplo que muestra la página **antes** de crear el producto no sirven: el `1234...` y el GUID son plantillas. Los definitivos los asigna Microsoft al reservar el nombre.
+- [x] Identidad definitiva asignada por Microsoft (producto en borrador):
+  - `Identity Name`: `MiguelSaa.DiagnsticodeVentas`
+  - `Publisher`: `CN=A77F4559-FD42-4918-BFDE-BD7C3F3E624A`
+  - `Publisher display name`: `Miguel Saa`
+  - El nombre visible es "Diagnóstico de Ventas"; el Identity Name va sin tilde.
+- [ ] Usar esos valores exactos en el `Package.appxmanifest` (el manifiesto de prueba tenía `com.miguelsaa.diagnostico` y `CN=Miguel Saa`, valores de desarrollo).
+- [ ] `Version` en `0.1.4.0` (la cuarta sección debe ser 0).
 - [ ] Mantener `runFullTrust`: es una app Win32 de confianza total.
-- [ ] Revisar íconos: `StoreLogo`, `Square150x150Logo`, `Square44x44Logo` y `Wide310x150Logo`.
+- [ ] Copiar `packaging/msix/Assets/` al `Assets\` del layout y verificar que el manifiesto apunte a los nombres canónicos: `Assets\Square44x44Logo.png`, `Assets\Square150x150Logo.png`, `Assets\Wide310x150Logo.png`, `Assets\Square310x310Logo.png` y `Assets\StoreLogo.png`.
+  - No usar los nombres de la plantilla de WinApp (`AppList.png`, `MedTile.png`, `WideTile.png`): no existen en el set nuevo.
+  - Los archivos con `.scale-*` y `.targetsize-*` los elige Windows según el escalado; el manifiesto no los nombra.
 - [ ] Reempaquetar **sin firma**:
 
   ```powershell
-  winapp package .\app --output .\out\Diagnostico-de-Ventas_0.1.3_x64.msix --no-sign
+  winapp package .\app --output .\out\Diagnostico-de-Ventas_0.1.4_x64.msix --no-sign
   ```
 
   `--no-sign` no se combina con `--cert`. El Store firma después.
@@ -66,6 +77,14 @@ Notas:
 - [ ] No subir el MSIX firmado con `devcert`: el de envío es el generado con `--no-sign`.
 
 Dato importante: la identidad del paquete va a cambiar respecto de la prueba, pero las rutas de datos dependen del `identifier` de Tauri (`com.miguelsaa.diagnostico`), no del `Identity Name` del manifiesto. Por eso no hay migración de datos ni de clave.
+
+### Iconos
+
+- `src-tauri/icons/` — set de Tauri. `icon.ico` incluye 16, 24, 32, 48, 64 y 256; la capa de 32 va primero. El 16 y el 24 usan la versión simplificada de una barra; de 32 para arriba, el diseño completo. `tauri.conf.json` declara `32x32.png`, `128x128.png`, `128x128@2x.png` e `icon.ico`.
+- `packaging/msix/Assets/` — set del paquete MSIX con los nombres canónicos (`Square44x44Logo`, `Square150x150Logo`, `Square310x310Logo`, `Wide310x150Logo`, `StoreLogo`) más las variantes `.scale-*` y `.targetsize-*`. Reemplaza el `Assets` de la plantilla de WinApp.
+  - Las variantes chicas van con el nombre base canónico: `Square44x44Logo.targetsize-16/24/32/48/256`, incluidas `_altform-unplated` y `_altform-lightunplated`. Windows resuelve los qualifiers por el nombre que referencia el manifiesto: si el manifiesto dice `Assets\Square44x44Logo.png`, un archivo `AppList.targetsize-16.png` no se usa.
+- `packaging/store/icon-300x300.png` — para subir como 1:1 app tile icon en Store listings.
+- `packaging/branding/icon-master-1024.png` — fuente; de acá se regenera todo el set.
 
 ## 4. Política de privacidad
 
@@ -135,6 +154,7 @@ Decisión: **mantener Windows 10 1903** por alcance. Subir a Windows 11 no agreg
 - [ ] Elegir mercados y arquitectura (x64).
 - [ ] Enviar y seguir el estado de certificación en Partner Center.
 - [ ] Al aprobarse, publicar y verificar en una máquina o perfil limpio: instalación desde Store, arranque, datos de ejemplo, importación, PDF y persistencia.
+  - Antes de instalar, verificar **WebView2** en esa máquina: es el único runtime externo que puede impedir que la app arranque y no viaja en el paquete. Si falta, instalar el runtime Evergreen.
 - [ ] Actualizaciones: nueva submission con `Version` mayor (por ejemplo `0.1.4.0`). La app no tiene auto-updater; actualiza el Store.
 - [ ] Mantener la política de privacidad al día y responder las reseñas si se quiere.
 

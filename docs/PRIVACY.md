@@ -1,7 +1,7 @@
 # Política de privacidad — Diagnóstico de Ventas
 
 **Última actualización:** 11 de diciembre de 2026
-**Versión de la aplicación:** 0.1.3
+**Versión de la aplicación:** 0.1.4
 **Desarrollador:** Miguel Saa (desarrollador individual)
 
 Esta política describe qué hace la aplicación de escritorio **Diagnóstico de Ventas** con la información del usuario. Se aplica a la versión distribuida por Microsoft Store y por GitHub Releases.
