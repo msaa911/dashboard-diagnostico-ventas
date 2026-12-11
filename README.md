@@ -23,11 +23,21 @@ publicó. Lo que sí podés confirmar es que el archivo es exactamente el que se
 publicó: cada release incluye su SHA-256 en las notas, y se compara así.
 
 ```powershell
-Get-FileHash ".\Diagnóstico de Ventas_*_x64-setup.exe" -Algorithm SHA256
+Get-FileHash .\Diagnostico-de-Ventas_*_x64-setup.exe -Algorithm SHA256
 ```
 
 El valor tiene que coincidir con el de la página del release que bajaste. El
 hash cambia en cada versión, por eso vive ahí y no acá.
+
+El nombre del archivo es ASCII a propósito: `Diagnostico-de-Ventas`, sin acento y
+con guiones. GitHub reescribe los nombres de los assets que tienen acentos o
+espacios, así que el instalador se renombra en el workflow antes de publicarlo y
+así el archivo que baja el usuario se llama igual acá y allá. El nombre de la app
+que ve el usuario en el menú Inicio y en la carpeta de instalación sigue siendo
+`Diagnóstico de Ventas`, con acento.
+
+El wildcard del comando sigue ahí por si en algún momento GitHub cambia la regla
+o el nombre lleva otro sufijo: todavía vas a encontrar el archivo correcto.
 
 ## Por qué existe esta versión
 
@@ -54,8 +64,13 @@ docs/                    material original: HTML suelto y zip de partida
 
 ## Compilar
 
-Requiere Node 20 o superior, Rust estable y, en Windows, los Build Tools de
+Requiere Node 22 o superior, Rust estable y, en Windows, los Build Tools de
 Visual Studio con la carga de trabajo de C++.
+
+La versión exacta de Node está en `.node-version` (hoy 24, la LTS actual), y es
+la misma que usa el workflow. Si tenés varios Node instalados, `fnm use` o `nvm
+use` en la raíz del proyecto toma esa. Conviene usarla: es la que compila el
+instalador que se publica.
 
 ```powershell
 npm ci

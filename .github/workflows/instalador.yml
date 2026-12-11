@@ -23,12 +23,14 @@ jobs:
     timeout-minutes: 40
     steps:
       - name: Bajar el código
-        uses: actions/checkout@v5
+        uses: actions/checkout@v7
 
+      # La versión de Node vive en .node-version, no acá: así tu máquina y CI
+      # compilan con la misma, y no se desincronizan sin que nadie lo note.
       - name: Node (lo usa el compilador de Tauri)
-        uses: actions/setup-node@v5
+        uses: actions/setup-node@v7
         with:
-          node-version: "22"
+          node-version-file: .node-version
           cache: npm
 
       - name: Instalar el compilador de Tauri
@@ -53,8 +55,43 @@ jobs:
       - name: Compilar el instalador
         run: npm run build
 
+      # GitHub reescribe el nombre de los assets que tienen acentos o espacios:
+      # translitera los no-ASCII y convierte cada espacio en un punto. Es
+      # comportamiento documentado de la API y no se puede desactivar. El
+      # instalador se compila como "Diagnóstico de Ventas_0.1.1_x64-setup.exe" y
+      # se publica con un nombre ASCII, para que el archivo que baja el usuario se
+      # llame igual acá y allá. El contenido es el mismo: lo que se verifica es el
+      # hash, no el nombre.
+      - name: Renombrar el instalador a un nombre ASCII
+        shell: pwsh
+        run: |
+          $version = (Get-Content 'package.json' -Raw | ConvertFrom-Json).version
+          $origen = Get-ChildItem 'src-tauri/target/release/bundle/nsis/*.exe' | Select-Object -First 1
+          if (-not $origen) { throw 'No se generó ningún instalador.' }
+
+          $nombre = "Diagnostico-de-Ventas_${version}_x64-setup.exe"
+          $destino = Join-Path $origen.DirectoryName $nombre
+          if ($origen.FullName -ne $destino) { Move-Item $origen.FullName $destino -Force }
+
+          $bytes = (Get-Item $destino).Length
+          $hash = (Get-FileHash $destino -Algorithm SHA256).Hash
+
+          "instalador : $nombre"
+          "bytes      : $bytes"
+          "sha256     : $hash"
+
+          Add-Content -Path $env:GITHUB_STEP_SUMMARY -Value '### Instalador de Windows'
+          Add-Content -Path $env:GITHUB_STEP_SUMMARY -Value ''
+          Add-Content -Path $env:GITHUB_STEP_SUMMARY -Value "``$nombre`` — $bytes bytes"
+          Add-Content -Path $env:GITHUB_STEP_SUMMARY -Value ''
+          Add-Content -Path $env:GITHUB_STEP_SUMMARY -Value 'SHA-256'
+          Add-Content -Path $env:GITHUB_STEP_SUMMARY -Value ''
+          Add-Content -Path $env:GITHUB_STEP_SUMMARY -Value '```'
+          Add-Content -Path $env:GITHUB_STEP_SUMMARY -Value $hash
+          Add-Content -Path $env:GITHUB_STEP_SUMMARY -Value '```'
+
       - name: Dejar el instalador para descargar
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: Diagnostico-instalador-windows
           path: src-tauri/target/release/bundle/nsis/*.exe
@@ -63,7 +100,7 @@ jobs:
       # Sólo al subir un tag: queda publicado en Releases.
       - name: Publicar la versión
         if: startsWith(github.ref, 'refs/tags/v')
-        uses: softprops/action-gh-release@v2
+        uses: softprops/action-gh-release@v3
         with:
           files: src-tauri/target/release/bundle/nsis/*.exe
           generate_release_notes: true
